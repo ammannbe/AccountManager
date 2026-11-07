@@ -57,7 +57,7 @@ class ServiceAccountsRelationManager extends RelationManager
             TextInput::make('external_username')->label(__('Username in the service'))->helperText(__('For external services, shown to the user.'))->maxLength(255),
             TextInput::make('external_id')
                 ->label(__('ID in the service'))
-                ->helperText(__('Set by the connector (e.g. the Wizarr user id). Enter it by hand if a redeemed invitation could not be matched.'))
+                ->helperText(__('Wizarr user id (number) or Wizarr username; leave empty to send an invitation.'))
                 ->maxLength(255),
             Textarea::make('note')->label(__('Note'))->columnSpanFull(),
         ]);

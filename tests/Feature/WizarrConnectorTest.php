@@ -117,7 +117,7 @@ class WizarrConnectorTest extends TestCase
     private function redeemedAccount(AccountStatus $status = AccountStatus::Active): ServiceAccount
     {
         $account = $this->invitedAccount($status);
-        $account->forceFill(['external_id' => '12', 'external_username' => 'anna', 'connector_data' => ['state' => 'active']])->saveQuietly();
+        $account->forceFill(['external_id' => '12', 'external_username' => 'anna', 'connector_data' => ['state' => 'active', 'matched_id' => '12']])->saveQuietly();
 
         return $account->fresh() ?? $account;
     }
@@ -352,6 +352,146 @@ class WizarrConnectorTest extends TestCase
 
         $job->assertFailed();
         $this->assertStringContainsString('could not enable', (string) $run->fresh()?->message);
+    }
+
+    public function test_an_entered_wizarr_user_id_is_enabled_without_an_invitation(): void
+    {
+        Http::fake([
+            'wizarr:5690/api/users' => Http::response(['users' => [$this->wizarrUser(11, 'bob', 'bob@example.com'), $this->wizarrUser(12, 'anna_emby', null)], 'count' => 2]),
+            'wizarr:5690/api/users/12/enable' => Http::response(['message' => 'User anna_emby enabled successfully']),
+        ]);
+
+        $account = ServiceAccount::factory()->for($this->anna)->for($this->emby)->create(['status' => AccountStatus::Active, 'external_id' => '12']);
+
+        $account->refresh();
+        $this->assertSame('12', $account->external_id);
+        $this->assertSame('anna_emby', $account->external_username);
+        $this->assertSame('active', $account->connector_data['state'] ?? null);
+        $this->assertSame('12', $account->connector_data['matched_id'] ?? null);
+        $this->assertSame(ConnectorRunStatus::Succeeded, $this->lastRun()->status);
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/api/invitations'));
+        Notification::assertNotSentTo($this->anna, ExternalInvitation::class);
+    }
+
+    public function test_an_entered_username_is_resolved_to_the_wizarr_user_id(): void
+    {
+        Http::fake([
+            'wizarr:5690/api/users?username=anna_emby' => Http::response(['users' => [$this->wizarrUser(12, 'anna_emby', null)], 'count' => 1]),
+            'wizarr:5690/api/users/12/enable' => Http::response(['message' => 'User anna_emby enabled successfully']),
+        ]);
+
+        $account = ServiceAccount::factory()->for($this->anna)->for($this->emby)->create(['status' => AccountStatus::Active, 'external_id' => 'anna_emby']);
+
+        $account->refresh();
+        $this->assertSame('12', $account->external_id);
+        $this->assertSame('anna_emby', $account->external_username);
+        $this->assertSame('active', $account->connector_data['state'] ?? null);
+        Http::assertSent(fn (Request $request): bool => $request->url() === 'http://wizarr:5690/api/users/12/enable');
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/api/invitations'));
+    }
+
+    public function test_the_address_is_tried_if_the_entered_value_is_unknown(): void
+    {
+        Http::fake([
+            'wizarr:5690/api/users?username=*' => Http::response(['users' => [], 'count' => 0]),
+            'wizarr:5690/api/users?email=*' => Http::response(['users' => [$this->wizarrUser(13, 'anna', 'Anna@Example.com')], 'count' => 1]),
+            'wizarr:5690/api/users/13/enable' => Http::response(['message' => 'User anna enabled successfully']),
+        ]);
+
+        $account = ServiceAccount::factory()->for($this->anna)->for($this->emby)->create(['status' => AccountStatus::Active, 'external_id' => 'b3f0c2a1e9d84d7f']);
+
+        $this->assertSame('13', $account->fresh()?->external_id);
+    }
+
+    public function test_an_unknown_entered_user_fails_for_good_and_keeps_the_fields(): void
+    {
+        Http::fake([
+            'wizarr:5690/api/users*' => Http::response(['users' => [], 'count' => 0]),
+        ]);
+
+        $account = ServiceAccount::factory()->for($this->anna)->for($this->emby)->create(['status' => AccountStatus::Active, 'external_id' => 'f00dbabe', 'external_username' => 'anna_emby']);
+
+        $account->refresh();
+        $this->assertSame('f00dbabe', $account->external_id);
+        $this->assertSame('anna_emby', $account->external_username);
+        $run = $this->lastRun();
+        $this->assertSame(ConnectorRunStatus::Failed, $run->status);
+        $this->assertStringContainsString('Wizarr-User "f00dbabe" nicht gefunden', (string) $run->message);
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/api/invitations') || str_contains($request->url(), '/enable'));
+        Notification::assertNotSentTo($this->anna, ExternalInvitation::class);
+        Notification::assertSentTo($this->admin, ConnectorFailed::class);
+    }
+
+    public function test_an_entered_id_unknown_to_wizarr_is_not_replaced_by_an_invitation_on_resume(): void
+    {
+        Http::fake([
+            'wizarr:5690/api/users*' => Http::response(['users' => [], 'count' => 0]),
+        ]);
+        // Entered by hand before matched_id existed, still unknown to Wizarr.
+        $account = ServiceAccount::withoutEvents(fn (): ServiceAccount => ServiceAccount::factory()->for($this->anna)->for($this->emby)->create(['status' => AccountStatus::Suspended, 'external_id' => '99']));
+
+        app(Access::class)->reactivate($account, null, $this->admin);
+
+        $this->assertSame('99', $account->fresh()?->external_id);
+        $this->assertSame(ConnectorRunStatus::Failed, $this->lastRun()->status);
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/api/invitations'));
+    }
+
+    public function test_a_matched_user_deleted_in_wizarr_is_invited_again_on_resume(): void
+    {
+        Http::fake([
+            'wizarr:5690/api/users/12/enable' => Http::response(['error' => 'User not found'], 404),
+            'wizarr:5690/api/invitations' => Http::response(['message' => 'Invitation created successfully', 'invitation' => $this->invitation(6, 'NEWCODE001')], 201),
+        ]);
+        $account = $this->redeemedAccount(AccountStatus::Suspended);
+
+        app(Access::class)->reactivate($account, null, $this->admin);
+
+        $account->refresh();
+        $this->assertNull($account->external_id);
+        $this->assertSame('invited', $account->connector_data['state'] ?? null);
+        $this->assertSame(6, $account->connector_data['invitation_id'] ?? null);
+        Notification::assertSentTo($this->anna, ExternalInvitation::class);
+    }
+
+    public function test_an_id_entered_during_an_open_invitation_links_the_user_and_revokes_it(): void
+    {
+        Http::fake([
+            'wizarr:5690/api/invitations' => Http::response(['invitations' => [$this->invitation()], 'count' => 1]),
+            'wizarr:5690/api/invitations/5' => Http::response(['message' => 'Invitation ABCDEF1234 deleted successfully']),
+            'wizarr:5690/api/users' => Http::response(['users' => [$this->wizarrUser()], 'count' => 1]),
+            'wizarr:5690/api/users/12/enable' => Http::response(['message' => 'User anna enabled successfully']),
+        ]);
+        $account = $this->invitedAccount();
+        $account->update(['external_id' => '12']);
+
+        $this->check();
+
+        $account->refresh();
+        $this->assertSame('12', $account->external_id);
+        $this->assertSame('active', $account->connector_data['state'] ?? null);
+        $this->assertArrayNotHasKey('invitation_id', $account->connector_data ?? []);
+        $this->assertArrayNotHasKey('invitation_url', $account->connector_data ?? []);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'DELETE' && $request->url() === 'http://wizarr:5690/api/invitations/5');
+        $this->assertStringContainsString('Revoked invitation 5', (string) $this->lastRun()->message);
+        Notification::assertNotSentTo($this->anna, ExternalInvitation::class);
+    }
+
+    public function test_an_unknown_id_entered_during_an_open_invitation_is_reported_once(): void
+    {
+        Http::fake([
+            'wizarr:5690/api/invitations' => Http::response(['invitations' => [$this->invitation()], 'count' => 1]),
+            'wizarr:5690/api/users*' => Http::response(['users' => [], 'count' => 0]),
+        ]);
+        $account = $this->invitedAccount();
+        $account->update(['external_id' => 'anna_typo']);
+
+        $this->check();
+        $this->check();
+
+        $this->assertSame('anna_typo', $account->fresh()?->external_id);
+        $this->assertSame(5, $this->data($account, 'invitation_id'));
+        Notification::assertSentToTimes($this->admin, ConnectorFailed::class, 1);
     }
 
     public function test_removing_the_access_deletes_the_user(): void

@@ -27,7 +27,12 @@ use Illuminate\Support\Str;
  * the invitation links if base_url is internal), library_ids, expires_in_days (1|7|30), duration
  * (days of access, empty = unlimited), allow_downloads, allow_live_tv.
  * Connector data of an account: state (invited|active|suspended|expired|revoked|removed),
- * invitation_id, invitation_code, invitation_url, invitation_expires_at, unmatched.
+ * invitation_id, invitation_code, invitation_url, invitation_expires_at, unmatched, matched_id (the
+ * external_id the connector found in Wizarr itself), link_failed_for.
+ *
+ * An external_id entered by an admin (link an existing Wizarr user instead of inviting) is resolved
+ * first: a Wizarr user id, a username or the user's address. Only users the connector matched
+ * itself are invited again when Wizarr no longer knows them; an unknown entered value fails for good.
  */
 class WizarrConnector implements ChecksExternalState, ServiceConnector
 {
@@ -81,6 +86,7 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
         $client = $this->client($account->service);
 
         if ($account->external_id !== null) {
+            $linked = $this->linkEnteredUser($account);
             $message = $client->disableUser($account->external_id);
 
             if ($message === null) {
@@ -98,7 +104,7 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
 
             $account->mergeConnectorData(['state' => self::SUSPENDED])->save();
 
-            return ConnectorResult::done("Wizarr: {$message}");
+            return ConnectorResult::done($linked."Wizarr: {$message}");
         }
 
         if ($this->hasPendingInvitation($account)) {
@@ -117,9 +123,15 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
             return $this->provision($account);
         }
 
+        $linked = $this->linkEnteredUser($account);
         $message = $this->client($account->service)->enableUser($account->external_id);
 
         if ($message === null) {
+            // Only a user the connector found itself is gone for sure; anything else needs an admin.
+            if ($linked !== '' || ! $this->matched($account)) {
+                throw ConnectorException::permanent($this->notFoundMessage($account->external_id));
+            }
+
             $this->forgetUser($account);
 
             return $this->provision($account);
@@ -131,7 +143,7 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
 
         $account->mergeConnectorData(['state' => self::ACTIVE])->save();
 
-        return ConnectorResult::done("Wizarr: {$message}");
+        return ConnectorResult::done($linked."Wizarr: {$message}");
     }
 
     public function deprovision(ServiceAccount $account): ConnectorResult
@@ -140,7 +152,9 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
         $done = [];
 
         if ($account->external_id !== null) {
-            $done[] = $client->deleteUser($account->external_id) ? "deleted user {$account->external_id}" : "user {$account->external_id} was already gone";
+            // An entered value that was never resolved may be a username: look it up, never fail here.
+            $id = $this->matched($account) ? $account->external_id : (string) ($this->findEnteredUser($account)['id'] ?? $account->external_id);
+            $done[] = $client->deleteUser($id) ? "deleted user {$id}" : "user {$id} was already gone";
         }
 
         if ($this->hasPendingInvitation($account)) {
@@ -182,8 +196,17 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
      */
     public function check(Service $service): void
     {
-        $accounts = $service->accounts()->with(['service', 'user'])->whereNull('external_id')->get()
+        $pending = $service->accounts()->with(['service', 'user'])->get()
             ->filter(fn (ServiceAccount $account): bool => $this->hasPendingInvitation($account));
+
+        // An admin entered the Wizarr user while the invitation is open: link it (and revoke the
+        // invitation) in a regular run; an unknown value is reported once, not every 15 minutes.
+        $pending->filter(fn (ServiceAccount $account): bool => $account->external_id !== null
+            && ! $this->matched($account)
+            && ($account->connector_data['link_failed_for'] ?? null) !== $account->external_id)
+            ->each(fn (ServiceAccount $account) => $this->connectors->resync($account));
+
+        $accounts = $pending->filter(fn (ServiceAccount $account): bool => $account->external_id === null);
 
         if ($accounts->isEmpty()) {
             return;
@@ -238,7 +261,7 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
         $account->external_id = (string) $user['id'];
         $account->external_username = $account->external_username ?: ($user['username'] ?? null);
         $this->forgetInvitation($account, self::ACTIVE, save: false);
-        $account->mergeConnectorData(['redeemed_at' => now()->toIso8601String()])->save();
+        $account->mergeConnectorData(['redeemed_at' => now()->toIso8601String(), 'matched_id' => $account->external_id])->save();
 
         $this->connectors->log($account, ConnectorAction::Check, ConnectorResult::done("Invitation redeemed by Wizarr user {$user['id']} (".($user['username'] ?? '?').').'));
 
@@ -299,6 +322,113 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
         ));
 
         Notification::send(User::query()->where('is_admin', true)->get(), new ConnectorFailed($run));
+    }
+
+    /**
+     * Resolves an external_id the connector has not matched itself (entered by an admin) to the
+     * Wizarr user, keeps its numeric id and username and revokes an open invitation. Returns a note
+     * for the log ('' if nothing was to do); an unknown value fails for good and keeps the fields.
+     */
+    private function linkEnteredUser(ServiceAccount $account): string
+    {
+        if ($account->external_id === null || $this->matched($account)) {
+            return '';
+        }
+
+        $entered = $account->external_id;
+        $user = $this->findEnteredUser($account);
+
+        if ($user === null) {
+            if ($account->exists) {
+                $account->mergeConnectorData(['link_failed_for' => $entered])->save();
+            }
+
+            throw ConnectorException::permanent($this->notFoundMessage($entered));
+        }
+
+        $account->external_id = (string) $user['id'];
+        $account->external_username = $account->external_username ?: ($user['username'] ?? null);
+        $note = "Linked the entered Wizarr user {$entered} (id {$user['id']}, ".($user['username'] ?? '?').'). ';
+
+        if ($this->hasPendingInvitation($account)) {
+            $id = $account->connector_data['invitation_id'];
+            $this->client($account->service)->deleteInvitation($id);
+            $note .= "Revoked invitation {$id}. ";
+        }
+
+        $this->forgetInvitation($account, self::ACTIVE, save: false);
+        $account->mergeConnectorData([
+            'matched_id' => $account->external_id,
+            'matched_at' => now()->toIso8601String(),
+            'link_failed_for' => null,
+        ])->save();
+
+        return $note;
+    }
+
+    /**
+     * The Wizarr user of an entered value: a number is the Wizarr user id, anything else a
+     * username; then the username of the account and the user's address. Only unique matches.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function findEnteredUser(ServiceAccount $account): ?array
+    {
+        $client = $this->client($account->service);
+        $entered = trim((string) $account->external_id);
+        $username = trim((string) $account->external_username);
+        $email = trim((string) $account->user->email);
+
+        $lookups = [
+            fn (): array => ctype_digit($entered)
+                ? array_filter($client->users(), fn (array $user): bool => (string) ($user['id'] ?? '') === $entered)
+                : $this->exactly($client->users(username: $entered), 'username', $entered),
+            fn (): array => $username !== '' && $username !== $entered ? $this->exactly($client->users(username: $username), 'username', $username) : [],
+            fn (): array => $email !== '' ? $this->exactly($client->users(email: $email), 'email', $email) : [],
+        ];
+
+        foreach ($lookups as $lookup) {
+            $users = array_values($lookup());
+
+            if (count($users) === 1) {
+                return $users[0];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Wizarr filters in the database (case rules of the database); only exact matches count.
+     *
+     * @param  list<array<string, mixed>>  $users
+     * @return array<int, array<string, mixed>>
+     */
+    private function exactly(array $users, string $field, string $value): array
+    {
+        $value = $field === 'email' ? mb_strtolower($value) : $value;
+
+        return array_filter($users, fn (array $user): bool => ($field === 'email' ? mb_strtolower((string) ($user[$field] ?? '')) : (string) ($user[$field] ?? '')) === $value);
+    }
+
+    /**
+     * The connector found this external_id in Wizarr itself (redeemed invitation or resolved entry).
+     * Accounts from before matched_id: active or suspended means a redeemed invitation.
+     */
+    private function matched(ServiceAccount $account): bool
+    {
+        $data = $account->connector_data ?? [];
+
+        if (array_key_exists('matched_id', $data)) {
+            return (string) $data['matched_id'] === $account->external_id;
+        }
+
+        return in_array($data['state'] ?? null, [self::ACTIVE, self::SUSPENDED], true) && isset($data['redeemed_at']);
+    }
+
+    private function notFoundMessage(?string $value): string
+    {
+        return "Wizarr-User \"{$value}\" nicht gefunden. Erwartet wird die Wizarr-User-ID (Zahl, siehe Wizarr → Users bzw. GET /api/users), der Wizarr-Benutzername oder die E-Mail.";
     }
 
     /**
@@ -390,6 +520,6 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
     private function forgetUser(ServiceAccount $account): void
     {
         $account->external_id = null;
-        $account->mergeConnectorData(['state' => self::REMOVED])->save();
+        $account->mergeConnectorData(['state' => self::REMOVED, 'matched_id' => null, 'matched_at' => null])->save();
     }
 }

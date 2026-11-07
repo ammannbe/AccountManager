@@ -58,13 +58,13 @@ class WizarrClient
     }
 
     /**
-     * GET /api/users (optionally ?email=, exact match) → {users: [{id, username, email, server, server_type, expires, created_at}], count}.
+     * GET /api/users (optionally ?username= or ?email=, exact match) → {users: [{id, username, email, server, server_type, expires, created_at}], count}.
      *
      * @return list<array<string, mixed>>
      */
-    public function users(?string $email = null): array
+    public function users(?string $email = null, ?string $username = null): array
     {
-        return $this->list($this->send('get', 'users', $email !== null ? ['email' => $email] : []), 'users');
+        return $this->list($this->send('get', 'users', array_filter(['username' => $username, 'email' => $email], fn (?string $value): bool => $value !== null)), 'users');
     }
 
     /**
@@ -78,7 +78,7 @@ class WizarrClient
 
     /**
      * POST /api/users/{id}/enable → {message}; also 200 with "Enable failed or not supported …".
-     * Null if the user is gone.
+     * Null if the user is gone (also for ids that are not a number: the route is /users/<int:user_id>).
      */
     public function enableUser(int|string $id): ?string
     {

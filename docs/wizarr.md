@@ -84,7 +84,7 @@ Admin-Bereich → Dienste → Neu:
 | Zugang freigegeben (bzw. aktiv angelegt) | `provision` | Einladung für eine Nutzung erstellen; der User erhält den Link per Mail und sieht ihn im Portal unter «Meine Dienste», bis er ihn benutzt hat |
 | alle 15 Minuten (`connectors:check`) | Einladungen prüfen | benutzte Einladung → Wizarr-User suchen, ID und Benutzername am Zugang speichern; abgelaufene Einladung → im Portal «Einladung abgelaufen» |
 | gesperrt | `suspend` | User deaktivieren; noch offene Einladung widerrufen (löschen) |
-| entsperrt | `resume` | User wieder aktivieren; gibt es keinen User (mehr), neue Einladung |
+| entsperrt | `resume` | User wieder aktivieren; hat Wizarr einen vom Konto selbst zugeordneten User gelöscht, neue Einladung |
 | Zugang entfernt oder User gelöscht | `deprovision` | User löschen bzw. offene Einladung widerrufen |
 
 - Jeder Schritt läuft über die Queue mit Wiederholungen (6 Versuche über rund 5 Stunden) und steht im
@@ -96,9 +96,34 @@ Admin-Bereich → Dienste → Neu:
 - «Erneut versuchen» beim Zugang führt den Schritt zum aktuellen Status nochmals aus: bei offener
   Einladung wird sie nochmals gemailt, nach einer abgelaufenen gibt es eine neue.
 - Kann das Konto eine benutzte Einladung keinem Wizarr-User zuordnen, erhalten die Admins einmal
-  eine Mail; dann die Wizarr-User-ID beim Zugang unter «ID im Dienst» von Hand eintragen.
+  eine Mail; dann die Wizarr-User-ID beim Zugang unter «ID im Dienst» von Hand eintragen (siehe
+  «Bestehende User verknüpfen»).
 - Einen Dienst löschen entfernt die Konten in Wizarr nicht (die Zugänge verschwinden ohne Ereignis);
   vorher die Zugänge einzeln entfernen.
+
+### Bestehende User verknüpfen
+
+Hat jemand schon einen User in Emby/Wizarr, beim Hinzufügen (oder Bearbeiten) des Zugangs unter
+«ID im Dienst» die **Wizarr-User-ID** (Zahl, Wizarr → Users bzw. `GET /api/users`) oder den
+**Wizarr-Benutzernamen** eintragen. Leer lassen sendet eine Einladung.
+
+- Der Konnektor löst den Wert zuerst auf: eine Zahl als Wizarr-User-ID, sonst als Benutzername
+  (exakt, `GET /api/users?username=`), danach «Benutzername im Dienst» und die E-Mail-Adresse des
+  Users (`?email=`). Nur ein eindeutiger Treffer zählt. Gespeichert werden die numerische ID und,
+  falls leer, der Benutzername; der User wird aktiviert (bzw. beim gesperrten Zugang deaktiviert),
+  es gibt **keine** Einladung.
+- Die Emby-User-ID (GUID) ist nicht die Wizarr-User-ID; sie funktioniert nur, falls sie zufällig als
+  Benutzername oder die E-Mail passt.
+- Ohne Treffer schlägt der Schritt sofort fehl (Mail an die Admins: «Wizarr-User "…" nicht
+  gefunden …»); «ID im Dienst» und «Benutzername im Dienst» bleiben unverändert, es wird keine
+  Einladung erstellt. Wert korrigieren und «Erneut versuchen».
+- Ist noch eine Einladung offen, verknüpft der nächste `connectors:check` (oder «Erneut versuchen»)
+  den eingetragenen User und widerruft die Einladung. Ein unbekannter Wert wird dabei nur einmal
+  gemeldet.
+- Neu eingeladen wird nur, wenn das Konto selbst weiss, dass der User weg ist: ein vom Konto
+  zugeordneter User (eingelöste Einladung oder aufgelöster Eintrag, `connector_data.matched_id`), den
+  Wizarr beim Sperren gelöscht hat oder der beim Entsperren nicht mehr existiert. Ein von Hand
+  eingetragener, nie bestätigter Wert führt nie zu einer Einladung.
 
 ## 5. Annahmen zur Wizarr-API (gegen die installierte Version prüfen)
 
@@ -115,9 +140,9 @@ Version prüfen und in `/api/docs/` die folgenden Punkte vergleichen. Die Tests
 | `invitation.url` ist ein Pfad (`/j/<code>`), kein absoluter Link; `expires` ist UTC ohne Zeitzone | Link = öffentliche URL (bzw. Wizarr-URL) + Pfad |
 | `GET /api/invitations` → `{invitations: [{id, code, status (pending/used/expired), used_at, used_by, …}]}` | Einlösung erkennen |
 | `used_by` ist ein Text aus dem User-Objekt; bei v2026.10 die Standarddarstellung `<User 12>` (Flask-SQLAlchemy). Das Konto liest daraus die ID, sonst vergleicht es den Text mit dem Benutzernamen, sonst die E-Mail-Adresse des Users mit der in Wizarr | Wizarr-User zuordnen |
-| `GET /api/users` (optional `?email=`) → `{users: [{id, username, email, server, server_type, expires, created_at}]}`; die Liste enthält **keinen** Einladungscode und keinen Status «deaktiviert» | Zuordnung |
+| `GET /api/users` (optional `?username=`, `?email=`, je exakt) → `{users: [{id, username, email, server, server_type, expires, created_at}]}`; die Liste enthält **keinen** Einladungscode und keinen Status «deaktiviert» | Zuordnung |
 | `POST /api/users/{id}/disable` → `200 {message}`; kann der Server keine User deaktivieren, **löscht** Wizarr den User und meldet `… deleted (disable not supported by server)`. Emby und Jellyfin unterstützen Deaktivieren (`Policy.IsDisabled`) | Sperren; bei «deleted» vergisst das Konto die User-ID und lädt beim Entsperren neu ein |
-| `POST /api/users/{id}/enable` → `200 {message}`, auch bei Misserfolg (`Enable failed or not supported …`) | Entsperren; Misserfolg = endgültiger Fehler mit Mail an die Admins |
+| `POST /api/users/{id}/enable` → `200 {message}`, auch bei Misserfolg (`Enable failed or not supported …`); Route `/users/<int:user_id>/…`, eine nicht-numerische oder unbekannte ID gibt `404` | Entsperren; Misserfolg = endgültiger Fehler mit Mail an die Admins |
 | `DELETE /api/users/{id}`, `DELETE /api/invitations/{id}` → `200`, `404` wenn nicht vorhanden | Entfernen, Einladung widerrufen (404 gilt als erledigt) |
 | `401` bei falschem Schlüssel, `400` bei fehlender oder ungültiger Server-ID | sofortiger Fehler |
 

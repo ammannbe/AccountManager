@@ -338,7 +338,7 @@
     "Service": "Dienst",
     "Service Unavailable": "Dienst nicht verfügbar",
     "Services": "Dienste",
-    "Set by the connector (e.g. the Wizarr user id). Enter it by hand if a redeemed invitation could not be matched.": "Setzt der Konnektor (z. B. die Wizarr-User-ID). Von Hand eintragen, falls eine benutzte Einladung nicht zugeordnet werden konnte.",
+    "Wizarr user id (number) or Wizarr username; leave empty to send an invitation.": "Wizarr-User-ID (Zahl) oder Wizarr-Benutzername; leer lassen, um eine Einladung zu senden.",
     "Set by the registration or the import; only change it by hand in the reduced mode.": "Wird von der Registrierung oder dem Import gesetzt; nur im manuellen Modus von Hand ändern.",
     "Set on :date": "Gesetzt am :date",
     "Set. Leave empty to keep it.": "Gesetzt. Leer lassen, um ihn zu behalten.",
