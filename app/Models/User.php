@@ -148,6 +148,17 @@ class User extends Authenticatable implements FilamentUser
         return app(Entitlements::class)->groups($this);
     }
 
+    /**
+     * Accounts without password (created or linked by the OIDC login) return an empty string: Laravel's
+     * SessionGuard refuses remember-me cookies of users whose password is not a string, so they were
+     * signed out whenever the session expired. Their cookies carry the hash of an empty password
+     * already, and Hash::check() never accepts an empty hash, so this does not allow a login without password.
+     */
+    public function getAuthPassword(): string
+    {
+        return $this->password ?? '';
+    }
+
     public function canAccessPanel(Panel $panel): bool
     {
         return (bool) $this->is_admin;
