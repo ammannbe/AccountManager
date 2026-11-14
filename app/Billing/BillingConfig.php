@@ -8,13 +8,25 @@ use Throwable;
 
 /**
  * The creditor and the billing settings from config/billing.php. Billing is off (no invoice runs)
- * until the creditor's IBAN is set.
+ * when BILLING_ENABLED is false or until the creditor's IBAN is set.
  */
 class BillingConfig
 {
+    /**
+     * The switch BILLING_ENABLED: false hides everything invoice related (pages, billing address,
+     * runs, notices), independent of the IBAN.
+     */
+    public function available(): bool
+    {
+        return (bool) config('billing.enabled', true);
+    }
+
+    /**
+     * Invoices are created: the switch is on and the creditor's IBAN is set.
+     */
     public function enabled(): bool
     {
-        return $this->iban() !== '';
+        return $this->available() && $this->iban() !== '';
     }
 
     /**
@@ -88,6 +100,10 @@ class BillingConfig
      */
     public function errors(): array
     {
+        if (! $this->available()) {
+            return ['BILLING_ENABLED is false.'];
+        }
+
         if (! $this->enabled()) {
             return ['BILLING_CREDITOR_IBAN is not set.'];
         }

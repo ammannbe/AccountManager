@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Plans;
 
+use App\Billing\BillingConfig;
 use App\Enums\PlanInterval;
 use App\Enums\SubscriptionStatus;
 use App\Filament\Resources\Plans\Pages\CreatePlan;
@@ -28,7 +29,8 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Offers that unlock features: of one service, or a bundle across services. Admins assign them to
- * users; plans with a price are billed (App\Billing\Billing).
+ * users; plans with a price are billed (App\Billing\Billing). Without billing (BILLING_ENABLED=false)
+ * the price section is hidden; stored prices stay untouched.
  */
 class PlanResource extends Resource
 {
@@ -78,6 +80,7 @@ class PlanResource extends Resource
                     Toggle::make('active')->label(__('Can be assigned'))->helperText(__('Existing subscriptions keep running when it is turned off.'))->default(true),
                 ]),
             Section::make(__('Price'))
+                ->visible(fn (): bool => app(BillingConfig::class)->available())
                 ->description(__('Subscriptions of plans with a price and an interval are billed in advance for each period from their start; changes apply to the next invoices.'))
                 ->columns(3)
                 ->schema([

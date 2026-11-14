@@ -24,6 +24,11 @@ class EditUser extends EditRecord
      */
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        // Without the (hidden) address fields, e.g. with billing switched off, the address stays.
+        if (! array_key_exists('billing_city', $data)) {
+            return $data;
+        }
+
         return [...$data, ...BillingAddress::normalize($data)];
     }
 }

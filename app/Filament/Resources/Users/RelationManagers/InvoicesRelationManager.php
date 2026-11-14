@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\RelationManagers;
 
+use App\Billing\BillingConfig;
 use App\Billing\Money;
 use App\Filament\Resources\Invoices\InvoiceResource;
 use App\Models\Invoice;
@@ -17,6 +18,11 @@ use Illuminate\Database\Eloquent\Model;
 class InvoicesRelationManager extends RelationManager
 {
     protected static string $relationship = 'invoices';
+
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return app(BillingConfig::class)->available() && parent::canViewForRecord($ownerRecord, $pageClass);
+    }
 
     public static function getTitle(Model $ownerRecord, string $pageClass): string
     {

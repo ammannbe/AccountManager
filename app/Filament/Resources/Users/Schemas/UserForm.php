@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\Schemas;
 
 use App\Billing\BillingAddress;
+use App\Billing\BillingConfig;
 use App\Entitlements\Entitlements;
 use App\Models\User;
 use App\Rules\QrBillText;
@@ -30,6 +31,7 @@ class UserForm
                 Toggle::make('is_admin')->label(__('Admin')),
                 Section::make(__('Billing address'))
                     ->description(__('For the invoices and the payment slip; the user can also change it in the profile.'))
+                    ->visible(fn (): bool => app(BillingConfig::class)->available())
                     ->columns(2)
                     ->columnSpanFull()
                     ->collapsible()

@@ -114,6 +114,16 @@ class Service extends Model
     }
 
     /**
+     * Users the app reported (docs/SERVICE-USERS-API.md).
+     *
+     * @return HasMany<ServiceUser, $this>
+     */
+    public function serviceUsers(): HasMany
+    {
+        return $this->hasMany(ServiceUser::class);
+    }
+
+    /**
      * @return HasMany<Feature, $this>
      */
     public function features(): HasMany

@@ -134,6 +134,12 @@ Artisan::command('entitlements:refresh {--all : Recompute the entitlements of ev
 })->purpose('End expired subscriptions and send the entitlements of subscriptions that started');
 
 Artisan::command('billing:run', function (Billing $billing) {
+    if (! $billing->available()) {
+        $this->info('Billing is switched off (BILLING_ENABLED=false): nothing to do.');
+
+        return 0;
+    }
+
     if (! $billing->enabled()) {
         $this->warn('Billing is disabled (BILLING_CREDITOR_IBAN is not set): no invoices are created.');
     }

@@ -43,10 +43,24 @@ class Billing
     }
 
     /**
+     * BILLING_ENABLED: when false the run does nothing at all (no invoices, overdue notices or reminders).
+     */
+    public function available(): bool
+    {
+        return $this->config->available();
+    }
+
+    /**
      * @throws BillingException when the configuration is invalid or another run is going on
      */
     public function run(?CarbonInterface $today = null): BillingRun
     {
+        if (! $this->available()) {
+            Log::info('Billing run skipped: BILLING_ENABLED is false.');
+
+            return new BillingRun(0, 0, 0, 0);
+        }
+
         $today = CarbonImmutable::parse($today ?? now())->setTimezone(config('app.timezone'))->startOfDay();
 
         if ($this->enabled() && ($errors = $this->config->errors()) !== []) {

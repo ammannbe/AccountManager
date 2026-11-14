@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\RelationManagers;
 
 use App\Accounts\Suspensions;
+use App\Billing\BillingConfig;
 use App\Enums\SubscriptionStatus;
 use App\Models\Plan;
 use App\Models\Subscription;
@@ -62,7 +63,7 @@ class SubscriptionsRelationManager extends RelationManager
                 IconColumn::make('effective')->label(__('Effective'))->boolean()->state(fn (Subscription $record): bool => $record->isEffective()),
                 TextColumn::make('starts_at')->label(__('Starts'))->dateTime(),
                 TextColumn::make('ends_at')->label(__('Ends'))->dateTime()->placeholder('–'),
-                TextColumn::make('billed_periods')->label(__('Billed periods'))->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('billed_periods')->label(__('Billed periods'))->toggleable(isToggledHiddenByDefault: true)->visible(fn (): bool => app(BillingConfig::class)->available()),
             ])
             ->headerActions([
                 CreateAction::make()

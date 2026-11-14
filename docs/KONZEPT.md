@@ -1,6 +1,6 @@
 # Konzept: AccountManager (SSO, Dienste, Abos, Haushalte)
 
-Stand: 2026-11-07 · Status: Phasen 1–5 umgesetzt (Phase 4 als MVP); Phase 7, Phase 8 und Phase 6a/6b (je Konto-Teil) umgesetzt; Phase 9 (externe Dienste: Konnektoren, Wizarr, Nextcloud/Forgejo) auf Branch `feature/external-services`
+Stand: 2026-11-14 · Status: Phasen 1–5 umgesetzt (Phase 4 als MVP); Phase 7, Phase 8 und Phase 6a/6b (je Konto-Teil) umgesetzt; Phase 9 (externe Dienste: Konnektoren, Wizarr, Nextcloud/Forgejo) umgesetzt; Phase 10 (Benutzer pro Dienst, Konto-Teil) umgesetzt; Rechnungen per `BILLING_ENABLED` abschaltbar
 
 **Namen:** Die zentrale App heisst **AccountManager** (Repo und Projektordner), für User erscheint sie als «Konto» unter `konto.<domain>`. Pocket ID läuft unter `login.<domain>`. Im Text steht «Konto» für den AccountManager.
 
@@ -84,6 +84,7 @@ Anders als die Apps braucht der AccountManager einen Identitätsanbieter mit Adm
 | `tax_rates` | MWST-Sätze (konfigurierbar, auch «keine MWST») | `name`, `rate`, `active` |
 | `plan_features` | Was ein Plan freischaltet | `plan_id`, `feature_id` (6a: nur Funktionen; Zugänge vergibt weiterhin der Admin bzw. die Registrierung) |
 | `subscriptions` | Abo eines Users | `user_id`, `plan_id`, `status` (`active`, `suspended`, `ended`; kein `past_due`, überfällig ist die Rechnung), `starts_at`, `ends_at`, `billed_periods` (6b), `note`, `created_by` |
+| `service_users` | Von den Apps gemeldete User (Phase 10), auch lokale ohne Konto | `service_id`, `external_id` (ID in der App, eindeutig pro Dienst), `email` (klein), `name`, `oidc_sub`, `last_login_at`, `external_created_at`, `synced_at`; Zuordnung zu `users` über `oidc_sub`, sonst E-Mail |
 | `feature_grants` | Direkt freigeschaltete Funktionen (ohne Plan) | `user_id`, `feature_id`, `note`, `granted_by` |
 | `entitlement_states` | Letzter Stand der Freischaltungen pro User und Dienst | `user_id`, `service_id`, `version`, `hash` |
 | `invoices`, `invoice_lines` | Rechnungen (6b) | `number` (`2026-0001`), `user_id`, `recipient` und `creditor` (Snapshots), `currency`, `total_cents`, `status` (`draft`, `open`, `paid`, `overdue`, `cancelled`), `period_start`/`period_end`, `issued_at`, `due_at`, `reference_type`, `reference`, `pdf_path`, `paid_at`, `payment_note`, `cancel_reason`; Positionen pro Abo-Periode mit Text und Betrag zum Zeitpunkt der Rechnung (Snapshot). Noch ohne MWST-Beträge |
@@ -133,6 +134,7 @@ Umsetzung im Konto (Phase 6a): Freischaltungen pro User und Dienst = Funktionen 
 - Rechnungen und Buchungsbelege werden 10 Jahre aufbewahrt (OR), auch nach Löschung des Users.
 - **Umgesetzt (6a):** Pläne, Abos von Hand (zuweisen mit Beginn und optionalem Ende, beenden, sperren, reaktivieren), Sperren und Entsperren von Zugängen und Abos mit Begründung per E-Mail, Protokoll in `suspensions`.
 - **Umgesetzt (6b):** Rechnungslauf `billing:run` (täglich, im Admin-Bereich auch von Hand): Abos von Plänen mit Preis und Intervall werden pro Periode im Voraus verrechnet, eine Rechnung pro User und Währung, PDF (A4) mit QR-Zahlteil per E-Mail, privat gespeichert. Admin-Bereich: Liste und Detail, PDF, «Als bezahlt markieren» (Datum, Notiz), stornieren mit Begründung, erneut senden, Sprung zum User zum Sperren. Überfällige Rechnungen: Status `overdue`, eine E-Mail an die Admins (bzw. `BILLING_ADMIN_EMAIL`), eine Erinnerung an den User nach `BILLING_REMINDER_DAYS`. Portal «Rechnungen» mit PDF, Rechnungsadresse im Profil. Noch nicht: Import camt.054, MWST-Sätze (nur Hinweistext), vordefinierte Sperrgründe, CSV-Export (Rückbau).
+- **Schalter `BILLING_ENABLED` (2026-11-14, Standard `true`):** Mit `false` gibt es keine Rechnungen, unabhängig von der IBAN: Rechnungslauf, Überfällig-Mails und Erinnerungen tun nichts, Rechnungen (Admin-Bereich, Portal, Tab), Rechnungsadresse (Profil, User-Seite) und Preisfelder der Pläne sind ausgeblendet, die Portal-Routen antworten `404`, auch für User mit bestehenden Rechnungen. Pläne, Abos, Funktionen und Freischaltungen laufen unverändert; Preise und Rechnungen bleiben in der Datenbank.
 - Zu klären vor dem Verkauf: AGB, Datenschutzerklärung, Kündigungsfristen.
 
 ### 5.5 Externe Dienste (z. B. Emby)
@@ -258,6 +260,7 @@ Option für später, falls doch alle umgestellt werden sollen: Export aus den Ap
 | 7 | Haushalte lokal in Shoppinglist, RecipeManager und Chorelist (`HOUSEHOLDS_DRIVER=local`) | Haushalte pro App, auch ohne Konto | — (jederzeit möglich) |
 | 8 | Haushalte im Konto, Webhooks, Spiegelung in den Apps, Übersicht der Freigaben | App-übergreifende Haushalte | 4, 7 |
 | 9 | Externe Dienste (Emby über Wizarr, zuerst manuell, danach per Wizarr-API), Nextcloud, Forgejo | Weitere Dienste | 4 |
+| 10 | Apps melden ihre User an das Konto (Benutzer pro Dienst), Registrierung nur über das Konto, Hinweis «Mit … verknüpfen» in den Apps | Übersicht über lokale und verknüpfte User | 4, 5 |
 
 Jede Phase in einem eigenen Feature-Branch, mit Tests und einzeln deploybar.
 
@@ -272,6 +275,8 @@ Jede Phase in einem eigenen Feature-Branch, mit Tests und einzeln deploybar.
 **Phase 6b, Konto-Teil (2026-11-07, live):** Rechnungen mit Swiss QR-Bill (`sprain/swiss-qr-bill`, PDF mit `dompdf/dompdf`). Gläubiger und Einstellungen über `BILLING_*`; ohne IBAN bleibt die Abrechnung aus. Rechnungslauf täglich (Perioden ab Abo-Beginn im Voraus, Nummern pro Jahr fortlaufend, Referenz QRR mit QR-IBAN bzw. SCOR, Snapshots von Empfänger und Gläubiger), PDF per E-Mail, Zahlungen von Hand, überfällige Rechnungen mit Benachrichtigung der Admins und einer Erinnerung, Stornieren statt Löschen (10 Jahre). Portal «Rechnungen», Rechnungsadresse im Profil und im Admin-Bereich. Später: Import camt.054 mit Abgleich über die Referenz.
 
 **Phase 9 (2026-11-07, live):** Konnektoren für externe Dienste (Interface, Auswahl und verschlüsselte Einstellungen pro Dienst, Aufrufe über die Queue mit Protokoll, Wiederholungen, Mail an die Admins bei Fehlern, «Erneut versuchen»), Konnektor `manual` (Mail an die Admins pro Schritt, Hinweise im Portal) und `wizarr` für Emby (Einladung per Mail und im Portal, Erkennung der Einlösung, Deaktivieren/Aktivieren, Löschen), Portal «Meine Dienste» mit dem Stand im Dienst. Nextcloud und Forgejo über OIDC mit Gruppeneinschränkung ohne eigenen Konnektor (Anleitung). Offen: Wizarr-API gegen die installierte Version prüfen (`docs/wizarr.md`, Abschnitt 5); bei Bedarf Konnektoren für die sofortige Sperre in Nextcloud/Forgejo.
+
+**Phase 10, Konto-Teil (2026-11-14):** Die Apps melden ihre User (auch lokale ohne Konto) per API: vollständiger Abgleich `PUT /api/service-users` (bis 5000 pro Anfrage, sonst in Teilen mit `X-Sync-Started-At` und `complete`), einzelne Meldung `POST`, Löschen `DELETE /api/service-users/{id}`; Tabelle `service_users`, Zuordnung zu Konto-Usern über `oidc_sub`, sonst E-Mail. Admin-Bereich «Benutzer pro Dienst» (nur lesen, Filter Dienst, verknüpft, mit/ohne Konto, inaktiv seit X Tagen), Anzahl und Anteil verknüpfter User beim Dienst. Vertrag: [`docs/SERVICE-USERS-API.md`](SERVICE-USERS-API.md). Offen: die App-Seite (`ACCOUNT_MANAGER_REPORT_USERS`).
 
 In den Phasen 2–3 gibt es noch kein Konto und in Pocket ID keine Selbstregistrierung. SSO wird dort nur mit von Hand angelegten Test- und Admin-Accounts genutzt; alle anderen User melden sich weiter lokal an. Ab Phase 5 wechseln bestehende User freiwillig (Abschnitt 7).
 
@@ -348,6 +353,11 @@ In den Phasen 2–3 gibt es noch kein Konto und in Pocket ID keine Selbstregistr
 - **Protokoll und Wiederholung** wie bei den Webhooks: eigene Tabelle `connector_runs`, Job mit wachsenden Abständen, endgültige Fehler per Mail an die Admins; erfolgreiche Einträge werden nach 90 Tagen gelöscht (`connectors:prune`), fehlgeschlagene bleiben.
 - **Wizarr:** Einladungen immer für eine Nutzung (`unlimited: false`); die Einlösung erkennt ein geplanter Abgleich (Wizarr hat keine Webhooks an das Konto); ohne Zuordnung trägt der Admin die Wizarr-User-ID von Hand ein. Sperren = Deaktivieren (Emby/Jellyfin unterstützen es); löscht Wizarr den User mangels Unterstützung, lädt das Entsperren neu ein.
 - **Nextcloud, Forgejo:** kein eigener Konnektor; Sperre über die Gruppe beim nächsten Login, sofortige Sperre von Hand (bekannte Grenze, siehe Anleitung).
+
+### Entschieden (2026-11-14)
+
+- **Rechnungen abschaltbar:** `BILLING_ENABLED=false` blendet alles zu Rechnungen aus (auch bestehende Rechnungen für die User), ohne Daten zu löschen; Pläne und Freischaltungen funktionieren weiter. Standard `true`, damit bestehende Installationen unverändert bleiben.
+- **Benutzer pro Dienst:** Die Apps melden ihre User mit derselben Authentifizierung wie die übrigen APIs; das Konto speichert nur ID, E-Mail, Name, `oidc_sub`, letzte Anmeldung und Erstellung und gibt nichts davon an andere Dienste weiter. Ein vollständiger Abgleich löscht nicht mehr gemeldete User (über `synced_at` und den Beginn des Abgleichs, damit Teile und gleichzeitige Einzelmeldungen nichts verlieren). Löschen des Dienstes löscht seine gemeldeten User.
 
 ### Offen
 

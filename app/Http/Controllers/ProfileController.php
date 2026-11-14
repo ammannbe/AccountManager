@@ -30,10 +30,17 @@ class ProfileController extends Controller
 
         return view('profile', [
             'user' => $user,
-            // The address only matters where invoices are sent.
-            'billing' => app(BillingConfig::class)->enabled() || $user->billing_city !== null || $user->invoices()->exists(),
+            // The address only matters where invoices are sent; never when billing is switched off.
+            'billing' => self::showsBilling($user),
             'countries' => BillingAddress::countries(),
         ]);
+    }
+
+    public static function showsBilling(User $user): bool
+    {
+        $config = app(BillingConfig::class);
+
+        return $config->available() && ($config->enabled() || $user->billing_city !== null || $user->invoices()->exists());
     }
 
     /**

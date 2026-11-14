@@ -29,6 +29,7 @@ class ServicesTable
                 IconColumn::make('requires_approval')->label(__('Requires approval'))->boolean(),
                 IconColumn::make('visible')->label(__('Visible'))->boolean(),
                 TextColumn::make('accounts_count')->label(__('Accounts'))->counts('accounts'),
+                TextColumn::make('service_users_count')->label(__('Reported users'))->counts('serviceUsers')->toggleable(),
             ])
             ->recordActions([
                 EditAction::make(),

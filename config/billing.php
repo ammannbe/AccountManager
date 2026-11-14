@@ -6,6 +6,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Switch
+    |--------------------------------------------------------------------------
+    |
+    | Off: no invoices at all. Plans, subscriptions and entitlements keep working, but the invoice
+    | run, the overdue notices and reminders, the invoice pages and the billing address are hidden
+    | (also for users with invoices). The data stays in the database.
+    |
+    */
+
+    'enabled' => (bool) env('BILLING_ENABLED', true),
+
+    /*
+    |--------------------------------------------------------------------------
     | Creditor
     |--------------------------------------------------------------------------
     |

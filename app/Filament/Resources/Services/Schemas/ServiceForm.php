@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Services\Schemas;
 
 use App\Connectors\ConnectorRegistry;
 use App\Enums\ServiceType;
+use App\Filament\Resources\ServiceUsers\ServiceUserResource;
 use App\Models\Service;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
@@ -133,7 +134,7 @@ class ServiceForm
                             ->visible(fn (Get $get): bool => $get('connector') === 'manual'),
                     ]),
                 Section::make(__('Webhooks and API'))
-                    ->description(__('Connected apps get signed webhooks (households, entitlements, deleted users) and call the API with the service key and the secret (see docs/HOUSEHOLDS-API.md and docs/ENTITLEMENTS-API.md).'))
+                    ->description(__('Connected apps get signed webhooks (households, entitlements, deleted users) and call the API with the service key and the secret (see docs/HOUSEHOLDS-API.md, docs/ENTITLEMENTS-API.md and docs/SERVICE-USERS-API.md).'))
                     ->columns(2)
                     ->schema([
                         TextInput::make('webhook_url')
@@ -146,8 +147,29 @@ class ServiceForm
                             ->state(fn (?Service $record): string => $record?->secret_created_at
                                 ? __('Set on :date', ['date' => $record->secret_created_at->isoFormat('LLL')])
                                 : __('Not set yet: generate it with the button at the top.')),
+                        TextEntry::make('reported_users')
+                            ->label(__('Reported users'))
+                            ->visibleOn('edit')
+                            ->state(fn (?Service $record): string => self::reportedUsers($record))
+                            ->url(fn (?Service $record): ?string => $record ? ServiceUserResource::getUrl('index', ['tableFilters' => ['service' => ['value' => $record->id]]]) : null),
                     ]),
             ]);
+    }
+
+    /**
+     * How many users the app reported and how many of them are linked to the identity provider.
+     */
+    public static function reportedUsers(?Service $record): string
+    {
+        $total = $record?->serviceUsers()->count() ?? 0;
+
+        if ($record === null || $total === 0) {
+            return (string) __('None yet (the app reports its users through the API, see docs/SERVICE-USERS-API.md).');
+        }
+
+        $linked = $record->serviceUsers()->whereNotNull('oidc_sub')->count();
+
+        return (string) __(':total reported, :linked linked (:percent %)', ['total' => $total, 'linked' => $linked, 'percent' => (int) round($linked / $total * 100)]);
     }
 
     /**

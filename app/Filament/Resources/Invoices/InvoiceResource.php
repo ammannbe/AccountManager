@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Invoices;
 
+use App\Billing\BillingConfig;
 use App\Billing\Money;
 use App\Enums\InvoiceStatus;
 use App\Filament\Resources\Invoices\Pages\ListInvoices;
@@ -43,6 +44,14 @@ class InvoiceResource extends Resource
     public static function getPluralModelLabel(): string
     {
         return __('Invoices');
+    }
+
+    /**
+     * Hidden (navigation and pages) when BILLING_ENABLED is false.
+     */
+    public static function canAccess(): bool
+    {
+        return app(BillingConfig::class)->available() && parent::canAccess();
     }
 
     public static function getNavigationBadge(): ?string
