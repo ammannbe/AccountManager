@@ -1,5 +1,6 @@
 <?php
 
+use App\Announcements\Announcements;
 use App\Billing\Billing;
 use App\Billing\BillingException;
 use App\Connectors\Connectors;
@@ -264,6 +265,13 @@ Artisan::command('quitto:prune', function () {
     $this->info("Pruned {$pruned} Quitto webhook delivery(ies).");
 })->purpose('Delete Quitto webhook deliveries older than 30 days');
 
+Artisan::command('announcements:publish', function (Announcements $announcements) {
+    $count = $announcements->publishDue();
+
+    $this->info("Announced {$count} announcement(s) that went live.");
+})->purpose('Send announcements.changed for scheduled announcements whose publish time has passed');
+
+Schedule::command('announcements:publish')->everyMinute()->withoutOverlapping();
 Schedule::command('entitlements:refresh')->everyFifteenMinutes();
 Schedule::command('connectors:check')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('connectors:prune')->daily();

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AnnouncementImageController;
 use App\Http\Controllers\Auth\OidcController;
 use App\Http\Controllers\EasterEggController;
 use App\Http\Controllers\HouseholdController;
@@ -17,6 +18,9 @@ Route::post('logout', [OidcController::class, 'logout'])->middleware('auth')->na
 
 // Public page the "All rights reserved." links of the mails (also of the other apps) lead to.
 Route::get('easter-egg', EasterEggController::class)->name('easter-egg');
+
+// Public image of a published announcement for the apps (docs/ANNOUNCEMENTS-API.md).
+Route::get('announcements/{uuid}/image', AnnouncementImageController::class)->whereUuid('uuid')->middleware('throttle:120,1')->name('announcements.image');
 
 Route::middleware('throttle:20,1')->group(function () {
     Route::get('auth/oidc/redirect', [OidcController::class, 'redirect'])->name('oidc.redirect');
