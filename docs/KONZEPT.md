@@ -263,6 +263,7 @@ Option für später, falls doch alle umgestellt werden sollen: Export aus den Ap
 | 8 | Haushalte im Konto, Webhooks, Spiegelung in den Apps, Übersicht der Freigaben | App-übergreifende Haushalte | 4, 7 |
 | 9 | Externe Dienste (Emby über Wizarr, zuerst manuell, danach per Wizarr-API), Nextcloud, Forgejo | Weitere Dienste | 4 |
 | 10 | Apps melden ihre User an das Konto (Benutzer pro Dienst), Registrierung nur über das Konto, Hinweis «Mit … verknüpfen» in den Apps | Übersicht über lokale und verknüpfte User | 4, 5 |
+| 11 | Ankündigungen (neue Funktionen, Wartung, Hinweise) aus dem Konto an alle oder ausgewählte Dienste, Kanäle pro Ankündigung wählbar | Neuigkeiten an die User bringen | 4, 10 |
 
 Jede Phase in einem eigenen Feature-Branch, mit Tests und einzeln deploybar.
 
@@ -279,6 +280,14 @@ Jede Phase in einem eigenen Feature-Branch, mit Tests und einzeln deploybar.
 **Phase 9 (2026-11-07, live):** Konnektoren für externe Dienste (Interface, Auswahl und verschlüsselte Einstellungen pro Dienst, Aufrufe über die Queue mit Protokoll, Wiederholungen, Mail an die Admins bei Fehlern, «Erneut versuchen»), Konnektor `manual` (Mail an die Admins pro Schritt, Hinweise im Portal) und `wizarr` für Emby (Einladung per Mail und im Portal, Erkennung der Einlösung, Deaktivieren/Aktivieren, Löschen), Portal «Meine Dienste» mit dem Stand im Dienst. Nextcloud und Forgejo über OIDC mit Gruppeneinschränkung ohne eigenen Konnektor (Anleitung). Offen: Wizarr-API gegen die installierte Version prüfen (`docs/wizarr.md`, Abschnitt 5); bei Bedarf Konnektoren für die sofortige Sperre in Nextcloud/Forgejo.
 
 **Phase 10, Konto-Teil (2026-11-14):** Die Apps melden ihre User (auch lokale ohne Konto) per API: vollständiger Abgleich `PUT /api/service-users` (bis 5000 pro Anfrage, sonst in Teilen mit `X-Sync-Started-At` und `complete`), einzelne Meldung `POST`, Löschen `DELETE /api/service-users/{id}`; Tabelle `service_users`, Zuordnung zu Konto-Usern über `oidc_sub`, sonst E-Mail. Admin-Bereich «Benutzer pro Dienst» (nur lesen, Filter Dienst, verknüpft, mit/ohne Konto, inaktiv seit X Tagen), Anzahl und Anteil verknüpfter User beim Dienst. Vertrag: [`docs/SERVICE-USERS-API.md`](SERVICE-USERS-API.md). Offen: die App-Seite (`ACCOUNT_MANAGER_REPORT_USERS`).
+
+**Phase 11, geplant (Ankündigungen):** Der Admin schreibt im Konto Ankündigungen und die Apps zeigen sie an.
+- **Konto:** Tabelle `announcements` mit `title` und `body` (Markdown, de/en), `type` (`feature`, `info`, `maintenance`), Ziel `all` oder eine Auswahl von Diensten (`announcement_service`), `channels` (eine oder mehrere von `in_app`, `banner`, `push`, `email`), `publish_at`, `expires_at`, optional Link und Bild. Filament-Ressource mit Vorschau pro Kanal, Status (Entwurf, geplant, veröffentlicht, abgelaufen) und Versand-Protokoll für E-Mail und Push.
+- **API und Webhook:** `GET /api/announcements?since=` (Service-Auth wie die übrigen APIs) liefert die veröffentlichten Ankündigungen des Dienstes; Webhook `announcements.changed`, sonst Abruf alle 15 Minuten.
+- **Apps:** `ANNOUNCEMENTS_DRIVER=account-manager` (wie bei den Haushalten), lokale Kopie plus `announcement_reads` (gelesen/ausgeblendet pro User). Der Gelesen-Status bleibt in der App, damit es auch für User ohne Konto funktioniert. Neue User sehen keine Ankündigungen von vor ihrer Registrierung (ausser `maintenance`).
+- **Kanäle:** `in_app` = Glocke mit Zähler und Liste «Neuigkeiten» (in den PWAs offline lesbar); `banner` = einmalig oben in der App (Muster wie der Verknüpfungs-Hinweis); `push` = Web Push der App (Chorelist hat VAPID, Shoppinglist und RecipeManager bekommen es dazu); `email` = über die App an ihre User, mit Abmeldelink pro App und Einstellung im Profil (E-Mail und Push nur mit Zustimmung des Users, Standard für E-Mail: aus, ausser `maintenance`). Versand per Queue in kleinen Paketen.
+- **Quitto** ist ein eigenes Produkt und verwaltet seine Ankündigungen selbst (eigener Admin-Bereich), mit derselben Struktur und denselben Kanälen; keine Abhängigkeit vom Konto.
+- Aufwand grob: Konto 1–1,5 Tage, pro App 0,5–1 Tag (Push in Shoppinglist/RecipeManager zusätzlich), Quitto 1,5 Tage.
 
 In den Phasen 2–3 gibt es noch kein Konto und in Pocket ID keine Selbstregistrierung. SSO wird dort nur mit von Hand angelegten Test- und Admin-Accounts genutzt; alle anderen User melden sich weiter lokal an. Ab Phase 5 wechseln bestehende User freiwillig (Abschnitt 7).
 
@@ -360,6 +369,7 @@ In den Phasen 2–3 gibt es noch kein Konto und in Pocket ID keine Selbstregistr
 
 - **Rechnungen abschaltbar:** `BILLING_ENABLED=false` blendet alles zu Rechnungen aus (auch bestehende Rechnungen für die User), ohne Daten zu löschen; Pläne und Freischaltungen funktionieren weiter. Standard `true`, damit bestehende Installationen unverändert bleiben.
 - **Rechnungen über Quitto:** Rechnungen für Benjamins Kunden schreibt Quitto; das Konto baut keine zweite Rechnungsstellung dafür, sondern zeigt die Quitto-Rechnungen verknüpfter User an (Kopie, Quitto bleibt die Quelle). Verknüpfung über die externe Referenz `konto-<User-ID>` (stabil, im Gegensatz zur E-Mail-Adresse), ein Quitto-Kunde pro User. Die eigenen Rechnungen (6b) bleiben als Option für andere Hoster; beide Schalter sind unabhängig. Kein automatisches Sperren bei überfälligen Quitto-Rechnungen.
+- **Ankündigungen (geplant):** Quelle für die NarrenApps ist das Konto, Quitto verwaltet seine eigenen. Ziel: alle Dienste oder eine Auswahl. Kanäle pro Ankündigung frei wählbar (1..n aus In-App, Banner, Push, E-Mail); E-Mail und Push respektieren die Einstellung des Users.
 - **Benutzer pro Dienst:** Die Apps melden ihre User mit derselben Authentifizierung wie die übrigen APIs; das Konto speichert nur ID, E-Mail, Name, `oidc_sub`, letzte Anmeldung und Erstellung und gibt nichts davon an andere Dienste weiter. Ein vollständiger Abgleich löscht nicht mehr gemeldete User (über `synced_at` und den Beginn des Abgleichs, damit Teile und gleichzeitige Einzelmeldungen nichts verlieren). Löschen des Dienstes löscht seine gemeldeten User.
 
 ### Offen
