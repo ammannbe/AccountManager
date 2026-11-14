@@ -22,6 +22,9 @@
         <env name="IDENTITY_DRIVER" value="manual" force="true"/>
         <env name="BILLING_ENABLED" value="true" force="true"/>
         <env name="BILLING_CREDITOR_IBAN" value="" force="true"/>
+        <env name="QUITTO_ENABLED" value="false" force="true"/>
+        <env name="QUITTO_TOKEN" value="" force="true"/>
+        <env name="QUITTO_WEBHOOK_SECRET" value="" force="true"/>
         <server name="IDENTITY_DRIVER" value="manual" force="true"/>
         <env name="APP_LOCALE" value="en" force="true"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>

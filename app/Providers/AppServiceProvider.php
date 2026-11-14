@@ -7,6 +7,7 @@ use App\Connectors\ConnectorRegistry;
 use App\Identity\IdentityProvider;
 use App\Identity\ManualIdentityProvider;
 use App\Identity\PocketIdProvider;
+use App\Quitto\QuittoClient;
 use Illuminate\Foundation\Events\LocaleUpdated;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -27,6 +28,12 @@ class AppServiceProvider extends ServiceProvider
             ),
             default => new ManualIdentityProvider,
         });
+
+        $this->app->bind(QuittoClient::class, fn (): QuittoClient => new QuittoClient(
+            baseUrl: (string) config('quitto.url'),
+            token: (string) config('quitto.token'),
+            timeout: (int) config('quitto.timeout', 15),
+        ));
     }
 
     public function boot(): void

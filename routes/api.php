@@ -3,12 +3,16 @@
 use App\Http\Controllers\Api\EntitlementApiController;
 use App\Http\Controllers\Api\HouseholdApiController;
 use App\Http\Controllers\Api\InfoController;
+use App\Http\Controllers\Api\QuittoWebhookController;
 use App\Http\Controllers\Api\ServiceUserApiController;
 use App\Http\Middleware\AuthenticateService;
 use Illuminate\Support\Facades\Route;
 
 // Public: the portal's name and households page for the apps' UI (no secrets, no user data).
 Route::get('info', InfoController::class)->middleware('throttle:60,1')->name('api.info');
+
+// Webhooks of Quitto, signed with QUITTO_WEBHOOK_SECRET (docs/QUITTO.md); API routes have no CSRF check.
+Route::post('quitto/webhook', QuittoWebhookController::class)->middleware('throttle:120,1')->name('api.quitto.webhook');
 
 // Apps authenticate with HTTP Basic: service key and service secret (docs/HOUSEHOLDS-API.md, docs/ENTITLEMENTS-API.md,
 // docs/SERVICE-USERS-API.md).

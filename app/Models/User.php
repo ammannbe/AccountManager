@@ -16,6 +16,9 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 
+/**
+ * @property int|null $quitto_customer_id Customer in Quitto (set only through App\Quitto\QuittoCustomers, not fillable)
+ */
 #[Fillable(['name', 'email', 'password', 'billing_name', 'billing_street', 'billing_postal_code', 'billing_city', 'billing_country'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser
@@ -58,6 +61,7 @@ class User extends Authenticatable implements FilamentUser
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_admin' => 'boolean',
+            'quitto_customer_id' => 'integer',
         ];
     }
 
@@ -99,6 +103,16 @@ class User extends Authenticatable implements FilamentUser
     public function invoices(): HasMany
     {
         return $this->hasMany(Invoice::class);
+    }
+
+    /**
+     * Local copies of the user's invoices in Quitto (docs/QUITTO.md).
+     *
+     * @return HasMany<QuittoInvoice, $this>
+     */
+    public function quittoInvoices(): HasMany
+    {
+        return $this->hasMany(QuittoInvoice::class);
     }
 
     /**

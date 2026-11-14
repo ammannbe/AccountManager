@@ -7,6 +7,7 @@ use App\Http\Controllers\HouseholdInvitationController;
 use App\Http\Controllers\InvoiceController;
 use App\Http\Controllers\PortalController;
 use App\Http\Controllers\ProfileController;
+use App\Http\Controllers\QuittoInvoiceController;
 use App\Http\Controllers\RegistrationController;
 use App\Http\Middleware\EnsureBillingAvailable;
 use Illuminate\Support\Facades\Route;
@@ -38,12 +39,15 @@ Route::middleware('auth')->group(function () {
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile');
     Route::put('profile', [ProfileController::class, 'update'])->middleware('throttle:10,1')->name('profile.update');
 
-    // Invoices and the billing address do not exist when billing is switched off (BILLING_ENABLED=false).
+    // Own invoices and the billing address do not exist when billing is switched off (BILLING_ENABLED=false).
     Route::middleware(EnsureBillingAvailable::class)->group(function () {
         Route::put('profile/billing', [ProfileController::class, 'updateBilling'])->middleware('throttle:10,1')->name('profile.billing');
-        Route::get('invoices', [InvoiceController::class, 'index'])->name('invoices.index');
         Route::get('invoices/{invoice}/pdf', [InvoiceController::class, 'download'])->middleware('throttle:30,1')->name('invoices.pdf');
     });
+
+    // The page also shows the Quitto invoices of linked users (docs/QUITTO.md); it checks itself what is available.
+    Route::get('invoices', [InvoiceController::class, 'index'])->name('invoices.index');
+    Route::get('invoices/quitto/{quittoInvoice}/pdf', [QuittoInvoiceController::class, 'download'])->whereNumber('quittoInvoice')->middleware('throttle:30,1')->name('invoices.quitto.pdf');
 
     Route::get('households', [HouseholdController::class, 'index'])->name('households.index');
     Route::post('households', [HouseholdController::class, 'store'])->middleware('throttle:20,1')->name('households.store');

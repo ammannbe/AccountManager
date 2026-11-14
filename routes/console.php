@@ -17,7 +17,12 @@ use App\Models\ServiceAccount;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Models\WebhookDelivery;
+use App\Quitto\Quitto;
+use App\Quitto\QuittoCustomers;
+use App\Quitto\QuittoException;
+use App\Quitto\QuittoSync;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schedule;
 use Illuminate\Support\Str;
 
@@ -179,9 +184,92 @@ Artisan::command('connectors:prune', function () {
     $this->info("Pruned {$pruned} connector run(s).");
 })->purpose('Delete connector runs older than 90 days (failed runs are kept)');
 
+Artisan::command('quitto:sync {--full : Load all invoices of the linked customers and remove those Quitto no longer has}', function (Quitto $quitto, QuittoSync $sync) {
+    if (! $quitto->enabled()) {
+        $this->info('Quitto is off (QUITTO_ENABLED or QUITTO_TOKEN is not set): nothing to do.');
+
+        return 0;
+    }
+
+    try {
+        $result = $sync->run((bool) $this->option('full'));
+    } catch (QuittoException $exception) {
+        $this->error($exception->getMessage());
+
+        return 1;
+    }
+
+    $this->info($result['full']
+        ? "Full sync of {$result['users']} linked user(s): stored {$result['stored']} invoice(s), removed {$result['removed']}."
+        : "Stored {$result['stored']} changed invoice(s).");
+
+    return 0;
+})->purpose('Update the local copies of the Quitto invoices of linked users');
+
+Artisan::command('quitto:link {--apply : Link the matches (without it only shows them)}', function (Quitto $quitto, QuittoCustomers $customers) {
+    if (! $quitto->enabled()) {
+        $this->error('Quitto is off (QUITTO_ENABLED or QUITTO_TOKEN is not set).');
+
+        return 1;
+    }
+
+    $apply = (bool) $this->option('apply');
+    $linked = 0;
+
+    foreach (User::query()->whereNull('quitto_customer_id')->orderBy('id')->get() as $user) {
+        try {
+            $candidates = array_values(array_filter($customers->candidates($user), fn (array $candidate): bool => $candidate['linked_user_id'] === null));
+        } catch (QuittoException $exception) {
+            $this->error("{$user->email}: {$exception->getMessage()}");
+
+            return 1;
+        }
+
+        if ($candidates === []) {
+            continue;
+        }
+
+        if (count($candidates) > 1) {
+            $this->warn("Skipped {$user->email}: ".count($candidates).' customers match, link by hand on the user page.');
+
+            continue;
+        }
+
+        $customer = $candidates[0]['customer'];
+        $this->line(sprintf('link %s → customer %d %s (by %s)', $user->email, $customer['id'], $customer['display_name'] ?? '', $candidates[0]['match']));
+
+        if (! $apply) {
+            continue;
+        }
+
+        try {
+            foreach ($customers->link($user, (int) $customer['id']) as $warning) {
+                $this->warn("  {$warning}");
+            }
+            $linked++;
+        } catch (QuittoException $exception) {
+            $this->error("  {$exception->getMessage()}");
+        }
+    }
+
+    $this->info($apply ? "Linked {$linked} user(s)." : 'Dry run: nothing changed. Run with --apply to link.');
+
+    return 0;
+})->purpose('Link users without a Quitto customer by external reference or email (dry run unless --apply)');
+
+Artisan::command('quitto:prune', function () {
+    // Quitto retries for about 3 hours and keeps its log 30 days.
+    $pruned = DB::table('quitto_webhook_deliveries')->where('created_at', '<', now()->subDays(30))->delete();
+
+    $this->info("Pruned {$pruned} Quitto webhook delivery(ies).");
+})->purpose('Delete Quitto webhook deliveries older than 30 days');
+
 Schedule::command('entitlements:refresh')->everyFifteenMinutes();
 Schedule::command('connectors:check')->everyFifteenMinutes()->withoutOverlapping();
 Schedule::command('connectors:prune')->daily();
 Schedule::command('billing:run')->dailyAt('06:00')->withoutOverlapping();
 Schedule::command('registrations:prune')->daily();
 Schedule::command('households:prune')->daily();
+Schedule::command('quitto:sync')->hourly()->withoutOverlapping();
+Schedule::command('quitto:sync --full')->dailyAt('03:30')->withoutOverlapping();
+Schedule::command('quitto:prune')->daily();
