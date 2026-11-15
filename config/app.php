@@ -67,6 +67,9 @@ return [
 
     'timezone' => 'UTC',
 
+    // Timezone for dates shown and entered in the admin panel (stored in UTC).
+    'display_timezone' => env('APP_DISPLAY_TIMEZONE', 'Europe/Zurich'),
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration

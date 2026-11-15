@@ -16,6 +16,7 @@ use App\Models\Service;
 use App\Models\User;
 use App\Models\WebhookDelivery;
 use Filament\Facades\Filament;
+use Filament\Support\Facades\FilamentTimezone;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -94,6 +95,22 @@ class AnnouncementAdminTest extends TestCase
 
         // Published right away: only the selected service is told.
         $this->assertSame([$this->recipes->id], WebhookDelivery::query()->where('event', 'announcements.changed')->pluck('service_id')->all());
+    }
+
+    public function test_dates_are_entered_in_the_display_timezone_and_stored_in_utc(): void
+    {
+        // AppServiceProvider sets the panel timezone (APP_DISPLAY_TIMEZONE, default Europe/Zurich).
+        $this->assertSame('Europe/Zurich', FilamentTimezone::get());
+
+        Livewire::test(CreateAnnouncement::class)
+            ->fillForm($this->form(['publish_at' => '2030-01-15 10:00:00', 'expires_at' => '2030-07-15 10:00:00']))
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $announcement = Announcement::query()->sole();
+        $this->assertSame('2030-01-15 09:00:00', $announcement->publish_at?->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame('2030-07-15 08:00:00', $announcement->expires_at?->utc()->format('Y-m-d H:i:s'));
+        $this->assertNull($announcement->announced_at);
     }
 
     public function test_the_form_is_validated(): void

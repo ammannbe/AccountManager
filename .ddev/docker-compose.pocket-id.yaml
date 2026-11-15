@@ -26,6 +26,9 @@ services:
       # Mails go to DDEV's Mailpit (`ddev mailpit`).
       - UI_CONFIG_DISABLED=true
       - APP_NAME=Pocket ID (local)
+      # Like production: after a login code users land in the AccountManager, profile edits only there.
+      - HOME_PAGE_URL=https://${DDEV_HOSTNAME}
+      - ALLOW_OWN_ACCOUNT_EDIT=false
       - SMTP_HOST=web
       - SMTP_PORT=1025
       - SMTP_TLS=none

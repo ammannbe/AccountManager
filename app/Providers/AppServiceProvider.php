@@ -8,6 +8,7 @@ use App\Identity\IdentityProvider;
 use App\Identity\ManualIdentityProvider;
 use App\Identity\PocketIdProvider;
 use App\Quitto\QuittoClient;
+use Filament\Support\Facades\FilamentTimezone;
 use Illuminate\Foundation\Events\LocaleUpdated;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -41,6 +42,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(function (SocialiteWasCalled $event): void {
             $event->extendSocialite('oidc', OidcProvider::class);
         });
+
+        FilamentTimezone::set(config('app.display_timezone'));
 
         $this->useBaseLanguage($this->app->getLocale());
         Event::listen(fn (LocaleUpdated $event) => $this->useBaseLanguage($event->locale));
