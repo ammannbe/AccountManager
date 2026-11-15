@@ -22,6 +22,8 @@ class FakeIdentityProvider implements IdentityProvider
 
     public bool $failUpdates = false;
 
+    public bool $failSync = false;
+
     public function __construct(public bool $manages = true) {}
 
     public function manages(): bool
@@ -70,6 +72,10 @@ class FakeIdentityProvider implements IdentityProvider
 
     public function syncGroups(string $userId, array $groups, array $managed): void
     {
+        if ($this->failSync) {
+            throw new IdentityProviderException('Sync failed.');
+        }
+
         $kept = array_values(array_diff($this->groups[$userId] ?? [], $managed));
         $this->groups[$userId] = array_values(array_unique([...$kept, ...$groups]));
         sort($this->groups[$userId]);

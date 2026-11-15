@@ -29,7 +29,10 @@ class ServiceForm
                         TextInput::make('name')->label(__('Name'))->required()->maxLength(255),
                         TextInput::make('key')
                             ->label(__('Key'))
-                            ->helperText(__('Used in the registration link, e.g. /register/recipes.'))
+                            ->helperText(fn (Get $get): string => __('Used in the registration link, e.g. /register/recipes.').' '.__('Entry URL for the app (AUTH_OIDC_ENTRY_URL): :url', [
+                                'url' => self::entryUrl($get('key')),
+                            ]))
+                            ->live(onBlur: true)
                             ->required()
                             ->alphaDash()
                             ->maxLength(50)
@@ -159,6 +162,14 @@ class ServiceForm
     /**
      * How many users the app reported and how many of them are linked to the identity provider.
      */
+    /**
+     * Where the apps' "Log in with …" buttons should lead (ServiceEntryController).
+     */
+    public static function entryUrl(mixed $key): string
+    {
+        return is_string($key) && $key !== '' ? route('services.open', ['service' => $key]) : url('services/<key>/open');
+    }
+
     public static function reportedUsers(?Service $record): string
     {
         $total = $record?->serviceUsers()->count() ?? 0;

@@ -554,5 +554,13 @@
     "The apps remove it at their next sync.": "Die Apps entfernen sie beim nächsten Abgleich.",
     "The apps report how many emails and push notifications they sent.": "Die Apps melden, wie viele E-Mails und Push-Mitteilungen sie versendet haben.",
     "Write a title and a text first.": "Zuerst Titel und Text schreiben.",
-    "You get this email because you allowed announcements by email. You can turn them off in your profile of the app.": "Du erhältst diese E-Mail, weil du Ankündigungen per E-Mail erlaubt hast. Im Profil der App kannst du sie abbestellen."
+    "You get this email because you allowed announcements by email. You can turn them off in your profile of the app.": "Du erhältst diese E-Mail, weil du Ankündigungen per E-Mail erlaubt hast. Im Profil der App kannst du sie abbestellen.",
+    "Access requested": "Zugang beantragt",
+    "Access suspended": "Zugang gesperrt",
+    "This service is not freely accessible": "Dieser Dienst ist nicht frei zugänglich",
+    "Your access to :service is suspended. You received an email with the reason; contact us if you have questions.": "Dein Zugang zu :service ist gesperrt. Du hast eine E-Mail mit dem Grund erhalten; melde dich bei uns, wenn du Fragen hast.",
+    ":service is only available on invitation or request. See the portal for the services you can use.": ":service ist nur auf Einladung oder Anfrage verfügbar. Im Portal siehst du die Dienste, die du nutzen kannst.",
+    "Back to :service": "Zurück zu :service",
+    "To the portal": "Zum Portal",
+    "Entry URL for the app (AUTH_OIDC_ENTRY_URL): :url": "Einstiegs-URL für die App (AUTH_OIDC_ENTRY_URL): :url"
 }
