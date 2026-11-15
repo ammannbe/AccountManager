@@ -1,8 +1,8 @@
 # Ankündigungen: Schnittstelle für die Apps
 
-Stand: 2026-11-14 · Gilt für `ANNOUNCEMENTS_DRIVER=account-manager` in RecipeManager, Shoppinglist, Chorelist und jeder weiteren App. Hintergrund: `docs/KONZEPT.md`, Phase 11. Webhooks und Authentifizierung sind dieselben wie bei den Haushalten (`docs/HOUSEHOLDS-API.md`, Abschnitte 1, 3.1 und 4).
+Stand: 2026-11-15 · Gilt für `ANNOUNCEMENTS_DRIVER=account-manager` in RecipeManager, Shoppinglist, Chorelist und jeder weiteren App. Hintergrund: `docs/KONZEPT.md`, Phase 11. Webhooks und Authentifizierung sind dieselben wie bei den Haushalten (`docs/HOUSEHOLDS-API.md`, Abschnitte 1, 3.1 und 4).
 
-Der Admin schreibt im Konto Ankündigungen (neue Funktionen, Hinweise, Wartung) für alle oder ausgewählte Dienste und wählt pro Ankündigung die Kanäle. Das Konto liefert die veröffentlichten Ankündigungen eines Dienstes per API und meldet Änderungen per Webhook; **anzeigen und versenden** (Glocke, Banner, Push, E-Mail) tut die App selbst. Gelesen-Status, Einwilligungen und Abmeldungen bleiben in der App, damit alles auch für lokale User ohne Konto funktioniert. Ohne Konto (`ANNOUNCEMENTS_DRIVER=local` bzw. leer) zeigt die App keine oder eigene Ankündigungen.
+Der Admin schreibt im Konto Ankündigungen (neue Funktionen, Hinweise, Wartung) für alle oder ausgewählte Dienste und wählt pro Ankündigung die Kanäle. Das Konto liefert die veröffentlichten Ankündigungen eines Dienstes per API und meldet Änderungen per Webhook; **anzeigen und versenden** (Glocke, Banner, Push, E-Mail) tut die App selbst. Gelesen-Status, Einwilligungen und Abmeldungen bleiben in der App, damit alles auch für lokale User ohne Konto funktioniert. Ohne Konto (`ANNOUNCEMENTS_DRIVER=none`; `local` und leer gelten gleich) zeigt die App keine Ankündigungen.
 
 ## 1. Einrichtung
 
@@ -12,7 +12,8 @@ In der App (gleiche Variablen wie bei den Haushalten):
 
 | Variable | Inhalt |
 |---|---|
-| `ANNOUNCEMENTS_DRIVER` | `account-manager` (Standard `local`) |
+| `ANNOUNCEMENTS_DRIVER` | `account-manager` (Standard `none`; `local` und leer gelten gleich) |
+| `ANNOUNCEMENTS_SEND_MAX_AGE_DAYS` | Push und E-Mail nur für Ankündigungen, die höchstens so viele Tage alt sind (Standard 7, mindestens 1), damit das erste Einschalten keine alten Neuigkeiten verschickt |
 | `ACCOUNT_MANAGER_URL` | Basis-URL des Kontos, z. B. `https://konto.example.com` |
 | `ACCOUNT_MANAGER_SERVICE_KEY` | Schlüssel des Dienstes im Konto, z. B. `shoppinglist` |
 | `ACCOUNT_MANAGER_SECRET` | Secret des Dienstes (64 Hex-Zeichen) |
@@ -127,15 +128,15 @@ Zustellung, Header, Signatur und Wiederholungen wie in `HOUSEHOLDS-API.md`, Absc
 |---|---|
 | `in_app` | Glocke mit Zähler (ungelesene) und Liste «Neuigkeiten» (Titel, Text, Bild, Link, Datum). In den PWAs offline lesbar (lokale Kopie, Bild zwischenspeichern) |
 | `banner` | Einmal oben in der App (Muster wie der Verknüpfungs-Hinweis): Titel, `excerpt`, Link, schliessen. Geschlossen = für diesen User erledigt |
-| `push` | Web Push der App mit Titel und `excerpt`; nur an User, die Push für die App erlaubt haben. Chorelist hat VAPID, Shoppinglist und RecipeManager bekommen es dazu |
-| `email` | Versand durch die App an ihre User (eigener Mailer), mit Abmeldelink pro App und Einstellung im Profil. Standard: **aus** (nur mit Zustimmung), ausser `type = maintenance`: dann Standard an, bis der User abbestellt |
+| `push` | Web Push der App (`VAPID_*`) mit Titel und `excerpt`; nur an User, die Push für Neuigkeiten eingeschaltet haben. Klick öffnet die Neuigkeit in der App (bei `in_app`), sonst `link` |
+| `email` | Versand durch die App an ihre User (eigener Mailer), nur an bestätigte Adressen. Einstellung pro User `announcement_emails`: `all` (alle Neuigkeiten), `maintenance` (nur Wartung, **Standard**) oder `none`. Jede Mail hat einen signierten Abmeldelink (Bestätigungsseite, dazu `List-Unsubscribe` für Ein-Klick); er setzt `none`, damit kommen auch keine Wartungshinweise mehr |
 
 Für alle Kanäle:
 
 - **Gelesen/ausgeblendet** speichert die App pro User (`announcement_reads`: `announcement_id`, `user_id`, `read_at`, `dismissed_at`), auch für User ohne Konto.
 - **Neue User** sehen keine Ankündigungen mit `publish_at` vor ihrer Registrierung in der App, **ausser** `maintenance` (solange nicht abgelaufen).
-- **Versand von Push und E-Mail** einmal pro Ankündigung und User, sobald die App sie das erste Mal veröffentlicht sieht (merken, z. B. `push_sent_at`/`email_sent_at`), per Queue in kleinen Paketen; danach Zahlen per 3.3 melden. Später geänderte Ankündigungen werden nicht erneut versendet; nach `expires_at` nichts mehr versenden.
-- Ausblenden: abgelaufene (`expires_at`) und in `deleted` gemeldete Ankündigungen; die lokale Kopie darf bleiben, solange sie nicht angezeigt wird.
+- **Versand von Push und E-Mail** genau einmal pro Ankündigung, Kanal und User, sobald die App sie das erste Mal veröffentlicht sieht und sie höchstens `ANNOUNCEMENTS_SEND_MAX_AGE_DAYS` alt ist: Kanal atomar beanspruchen, Empfänger einzeln in `announcement_deliveries` reservieren, per Queue in kleinen Paketen; danach Zahlen per 3.3 melden (eine `batch`-ID pro Paket). Später geänderte Ankündigungen werden nicht erneut versendet; nach `expires_at` nichts mehr versenden.
+- Ausblenden: abgelaufene (`expires_at`) und in `deleted` gemeldete bzw. im vollständigen Abruf fehlende Ankündigungen. Die lokale Kopie wird **nur ausgeblendet** (`withdrawn_at`), nie gelöscht: Taucht sie wieder auf, wird sie wieder angezeigt, aber nicht erneut versendet; Gelesen-Status und Versand bleiben erhalten.
 
 ## 6. Verhalten bei Ausfall des Kontos
 
@@ -143,9 +144,9 @@ Die App zeigt den letzten gespiegelten Stand weiter an. Fehlgeschlagene Abrufe s
 
 ## 7. Checkliste für eine App
 
-- [ ] `.env`: `ANNOUNCEMENTS_DRIVER=account-manager`, `ACCOUNT_MANAGER_URL`, `ACCOUNT_MANAGER_SERVICE_KEY`, `ACCOUNT_MANAGER_SECRET`.
-- [ ] Tabellen `announcements` (lokale Kopie mit `account_manager_uuid`, `updated_at` des Kontos) und `announcement_reads`; `server_time` des letzten Abrufs speichern (z. B. Cache).
+- [ ] `.env`: `ANNOUNCEMENTS_DRIVER=account-manager`, `ACCOUNT_MANAGER_URL`, `ACCOUNT_MANAGER_SERVICE_KEY`, `ACCOUNT_MANAGER_SECRET`, für Push `VAPID_SUBJECT`/`VAPID_PUBLIC_KEY`/`VAPID_PRIVATE_KEY` (einmal erzeugen, nie ändern). Queue-Worker und Scheduler müssen laufen.
+- [ ] Tabellen `announcements` (lokale Kopie mit `account_manager_uuid`, `updated_at` des Kontos, `withdrawn_at`), `announcement_reads` und `announcement_deliveries`; `server_time` des letzten Abrufs speichern (z. B. Cache).
 - [ ] Befehl `account-manager:sync-announcements` alle 15 Minuten (mit `since`) und täglich vollständig; Webhook `announcements.changed` löst ihn sofort aus.
 - [ ] Glocke und Liste «Neuigkeiten», Banner einmalig, Regel für neue User (ausser `maintenance`).
-- [ ] Push und E-Mail nur mit Einwilligung (E-Mail bei `maintenance` standardmässig an), Abmeldelink, Versand per Queue, Zahlen per 3.3 melden.
-- [ ] Tests: Abruf mit/ohne `since`, `deleted`, Signatur des Webhooks, neue User, Einwilligungen, kein doppelter Versand.
+- [ ] Push nur mit Einwilligung, E-Mail nach `announcement_emails` (Standard `maintenance`), Abmeldelink setzt `none`, Versand per Queue, Zahlen per 3.3 melden.
+- [ ] Tests: Abruf mit/ohne `since`, `deleted` (ausblenden und wieder einblenden ohne erneuten Versand), Signatur des Webhooks, neue User, Einwilligungen, Versandfenster, kein doppelter Versand.
