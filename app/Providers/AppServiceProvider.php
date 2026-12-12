@@ -26,6 +26,7 @@ class AppServiceProvider extends ServiceProvider
                 apiKey: (string) config('identity.pocket_id.api_key'),
                 loginCodeTtl: (string) config('identity.pocket_id.login_code_ttl'),
                 timeout: (int) config('identity.pocket_id.timeout'),
+                apiVersion: (string) config('identity.pocket_id.api_version'),
             ),
             default => new ManualIdentityProvider,
         });

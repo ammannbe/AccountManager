@@ -34,6 +34,8 @@ return [
         // Lifetime of the login code mailed after a registration (Go duration, e.g. 1h).
         'login_code_ttl' => env('POCKET_ID_LOGIN_CODE_TTL', '1h'),
         'timeout' => (int) env('POCKET_ID_TIMEOUT', 15),
+        // Pocket ID API generation: auto (probes /api/admin/users once: v3, otherwise v2), v2 (/api/users) or v3 (/api/admin/users).
+        'api_version' => env('POCKET_ID_API_VERSION', 'auto'),
     ],
 
 ];

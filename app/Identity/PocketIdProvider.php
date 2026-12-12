@@ -6,21 +6,37 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
  * Pocket ID admin API (https://pocket-id.org/docs/api). The user id is the "sub" of the tokens.
+ *
+ * v2 serves the admin endpoints under /api (/api/users), v3 under /api/admin (/api/admin/users); bodies and
+ * response fields used here are the same. With the API version "auto" the first call probes /api/admin/users
+ * (404 or no JSON → v2), so the app can be deployed before and after the Pocket ID upgrade.
  */
 class PocketIdProvider implements IdentityProvider
 {
     private const PAGE_SIZE = 100;
 
+    private const PREFIX_V2 = '/api';
+
+    private const PREFIX_V3 = '/api/admin';
+
+    /** Resolved path prefix of the admin endpoints. */
+    private ?string $prefix = null;
+
+    /**
+     * @param  string  $apiVersion  auto (probe once), v2 or v3 (fixed)
+     */
     public function __construct(
         private readonly string $url,
         private readonly string $apiKey,
         private readonly string $loginCodeTtl = '1h',
         private readonly int $timeout = 15,
+        private readonly string $apiVersion = 'auto',
     ) {}
 
     public function manages(): bool
@@ -43,12 +59,12 @@ class PocketIdProvider implements IdentityProvider
 
     public function users(): array
     {
-        return array_map($this->toUser(...), $this->paginate('/api/users'));
+        return array_map($this->toUser(...), $this->paginate($this->path('/users')));
     }
 
     public function createUser(string $email, string $name, ?string $locale = null): IdentityUser
     {
-        $response = $this->send('post', '/api/users', [
+        $response = $this->send('post', $this->path('/users'), [
             'username' => $this->uniqueUsername($email),
             'email' => $email,
             'emailVerified' => true,
@@ -62,10 +78,10 @@ class PocketIdProvider implements IdentityProvider
 
     public function updateUser(string $userId, string $name, ?string $email = null): void
     {
-        $current = (array) $this->send('get', "/api/users/{$userId}")->json();
+        $current = (array) $this->send('get', $this->path("/users/{$userId}"))->json();
 
         // The update replaces the whole user: everything not changed here is sent back as it is.
-        $this->send('put', "/api/users/{$userId}", [
+        $this->send('put', $this->path("/users/{$userId}"), [
             'username' => $current['username'] ?? '',
             'email' => $email ?? ($current['email'] ?? null),
             'emailVerified' => $email !== null ? true : (bool) ($current['emailVerified'] ?? false),
@@ -96,7 +112,7 @@ class PocketIdProvider implements IdentityProvider
     {
         $groupIds = $this->groupIds($groups);
 
-        $current = (array) $this->send('get', "/api/users/{$userId}/groups")->json();
+        $current = (array) $this->send('get', $this->path("/users/{$userId}/groups"))->json();
 
         // Groups the AccountManager does not manage stay as they are.
         $kept = collect($current)
@@ -105,12 +121,12 @@ class PocketIdProvider implements IdentityProvider
 
         $ids = $kept->merge(array_values($groupIds))->unique()->values()->all();
 
-        $this->send('put', "/api/users/{$userId}/user-groups", ['userGroupIds' => $ids]);
+        $this->send('put', $this->path("/users/{$userId}/user-groups"), ['userGroupIds' => $ids]);
     }
 
     public function sendLoginCode(string $userId): void
     {
-        $this->send('post', "/api/users/{$userId}/one-time-access-email", ['ttl' => $this->loginCodeTtl]);
+        $this->send('post', $this->path("/users/{$userId}/one-time-access-email"), ['ttl' => $this->loginCodeTtl]);
     }
 
     /**
@@ -125,13 +141,13 @@ class PocketIdProvider implements IdentityProvider
             return [];
         }
 
-        $existing = collect($this->paginate('/api/user-groups'))->pluck('id', 'name')->all();
+        $existing = collect($this->paginate($this->path('/user-groups')))->pluck('id', 'name')->all();
 
         $ids = [];
 
         foreach ($names as $name) {
             $ids[$name] = $existing[$name]
-                ?? (string) $this->send('post', '/api/user-groups', ['friendlyName' => $name, 'name' => $name])->json('id');
+                ?? (string) $this->send('post', $this->path('/user-groups'), ['friendlyName' => $name, 'name' => $name])->json('id');
         }
 
         return $ids;
@@ -142,7 +158,7 @@ class PocketIdProvider implements IdentityProvider
         $base = Str::of(Str::before($email, '@'))->lower()->ascii()->replaceMatches('/[^a-z0-9._-]+/', '')->limit(40, '')->toString();
         $base = $base !== '' ? $base : 'user';
 
-        $taken = collect($this->paginate('/api/users'))->pluck('username')->map(fn ($name) => mb_strtolower((string) $name))->all();
+        $taken = collect($this->paginate($this->path('/users')))->pluck('username')->map(fn ($name) => mb_strtolower((string) $name))->all();
 
         $username = $base;
         $suffix = 2;
@@ -152,6 +168,51 @@ class PocketIdProvider implements IdentityProvider
         }
 
         return $username;
+    }
+
+    /**
+     * Admin endpoint path of the Pocket ID version in use, e.g. "/users" → /api/users (v2) or /api/admin/users (v3).
+     */
+    private function path(string $path): string
+    {
+        return ($this->prefix ??= $this->resolvePrefix()).$path;
+    }
+
+    private function resolvePrefix(): string
+    {
+        return match (strtolower(ltrim($this->apiVersion, 'v'))) {
+            '2' => self::PREFIX_V2,
+            '3' => self::PREFIX_V3,
+            // Short-lived: the provider is built per resolution, and a Pocket ID upgrade should be picked up within a minute.
+            default => Cache::remember('identity.pocket_id.api_prefix.'.md5($this->url), 60, $this->probePrefix(...)),
+        };
+    }
+
+    /**
+     * v3 answers /api/admin/users with a paginated JSON list; v2 does not know the path (404, or the web app).
+     * Anything else (bad key, missing scope, server error) is not a version answer and fails like any API call.
+     */
+    private function probePrefix(): string
+    {
+        $path = self::PREFIX_V3.'/users';
+
+        try {
+            $response = $this->client()->get($path, ['pagination' => ['page' => 1, 'limit' => 1]]);
+        } catch (ConnectionException $exception) {
+            throw new IdentityProviderException("Pocket ID get {$path} failed: ".$exception->getMessage(), previous: $exception);
+        }
+
+        if ($response->status() === 404) {
+            return self::PREFIX_V2;
+        }
+
+        if (! $response->successful()) {
+            throw new IdentityProviderException("Pocket ID get {$path} failed: HTTP {$response->status()}");
+        }
+
+        $json = $response->json();
+
+        return is_array($json) && array_key_exists('data', $json) ? self::PREFIX_V3 : self::PREFIX_V2;
     }
 
     /**
