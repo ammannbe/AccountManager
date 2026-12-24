@@ -11,6 +11,7 @@ use App\Models\ServiceAccount;
 use App\Models\User;
 use App\Notifications\ConnectorFailed;
 use App\Notifications\ExternalInvitation;
+use App\Notifications\ManualSetupNeeded;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Notification;
@@ -34,6 +35,11 @@ use Illuminate\Support\Str;
  * An external_id entered by an admin (link an existing Wizarr user instead of inviting) is resolved
  * first: a Wizarr user id, a username or the user's address. Only users the connector matched
  * itself are invited again when Wizarr no longer knows them; an unknown entered value fails for good.
+ *
+ * Users the connector did not create (linked, connector_data.origin 'linked') are never deleted, and
+ * only disabled with the service setting suspend_linked_users: Wizarr deletes a user whose disable
+ * fails (up to v2026.12.2) or whose server type cannot disable. Without it the admins are mailed to
+ * disable the user by hand (connector_data.manual_suspend) and to enable it again on resume.
  */
 class WizarrConnector implements ChecksExternalState, ServiceConnector
 {
@@ -88,6 +94,13 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
 
         if ($account->external_id !== null) {
             $linked = $this->linkEnteredUser($account);
+
+            if (! $this->createdByConnector($account) && ! (bool) $account->service->connectorSetting('suspend_linked_users', false)) {
+                $account->mergeConnectorData(['manual_suspend' => true])->save();
+
+                return $this->askAdmins($account, ConnectorAction::Suspend, $linked."Linked user {$this->userLabel($account)} is not touched in Wizarr; disable manually in Emby/Wizarr.");
+            }
+
             $message = $client->disableUser($account->external_id);
 
             if ($message === null) {
@@ -96,14 +109,15 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
                 return ConnectorResult::done('The user does not exist in Wizarr anymore.');
             }
 
-            // Servers that cannot disable users: Wizarr deletes them instead.
+            // A failed disable (or a server type that cannot disable): Wizarr deleted the user instead.
             if (Str::contains(Str::lower($message), 'deleted')) {
+                $label = $this->userLabel($account);
                 $this->forgetUser($account);
 
-                return ConnectorResult::done("Wizarr: {$message}. Resuming sends a new invitation.");
+                return ConnectorResult::done("Wizarr deleted the user {$label} instead of disabling it: {$message}. The account in the media server is gone; resuming sends a new invitation.");
             }
 
-            $account->mergeConnectorData(['state' => self::SUSPENDED])->save();
+            $account->mergeConnectorData(['state' => self::SUSPENDED, 'manual_suspend' => null])->save();
 
             return ConnectorResult::done($linked."Wizarr: {$message}");
         }
@@ -129,6 +143,12 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
         // Only a user the connector disabled itself is enabled again: a linked user nobody disabled
         // needs nothing, and Wizarr's enable can fail on the media server for such users anyway.
         if (! $this->disabledByConnector($account)) {
+            if ($account->connector_data['manual_suspend'] ?? false) {
+                $account->mergeConnectorData(['manual_suspend' => null, 'state' => self::ACTIVE])->save();
+
+                return $this->askAdmins($account, ConnectorAction::Resume, $linked."Linked user {$this->userLabel($account)} was not disabled by the connector; enable it manually in Emby/Wizarr if it was disabled there.");
+            }
+
             return ConnectorResult::done($linked.$this->activeNote($account));
         }
 
@@ -159,10 +179,12 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
         $client = $this->client($account->service);
         $done = [];
 
-        if ($account->external_id !== null) {
-            // An entered value that was never resolved may be a username: look it up, never fail here.
-            $id = $this->matched($account) ? $account->external_id : (string) ($this->findEnteredUser($account)['id'] ?? $account->external_id);
+        if ($account->external_id !== null && $this->createdByConnector($account)) {
+            $id = $account->external_id;
             $done[] = $client->deleteUser($id) ? "deleted user {$id}" : "user {$id} was already gone";
+        } elseif ($account->external_id !== null) {
+            // Linked (or entered and never resolved): only the link goes with the account.
+            $done[] = "unlinked Wizarr user {$this->userLabel($account)}, not deleted (not created by the connector), manage in Wizarr";
         }
 
         if ($this->hasPendingInvitation($account)) {
@@ -273,6 +295,7 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
             'redeemed_at' => now()->toIso8601String(),
             'matched_id' => $account->external_id,
             'wizarr_username' => $user['username'] ?? null,
+            'origin' => 'invitation',
         ])->save();
 
         $this->connectors->log($account, ConnectorAction::Check, ConnectorResult::done("Invitation redeemed by Wizarr user {$user['id']} (".($user['username'] ?? '?').').'));
@@ -373,10 +396,43 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
             'matched_id' => $account->external_id,
             'matched_at' => now()->toIso8601String(),
             'wizarr_username' => $user['username'] ?? null,
+            'origin' => 'linked',
             'link_failed_for' => null,
         ])->save();
 
         return $note;
+    }
+
+    /**
+     * The Wizarr user came from an own invitation (redeemed, connector_data.origin 'invitation'):
+     * only such users are disabled without suspend_linked_users and deleted on deprovision.
+     * Accounts from before origin: redeemed and never linked by hand.
+     */
+    private function createdByConnector(ServiceAccount $account): bool
+    {
+        $data = $account->connector_data ?? [];
+
+        if (! $this->matched($account)) {
+            return false;
+        }
+
+        if (array_key_exists('origin', $data) && $data['origin'] !== null) {
+            return $data['origin'] === 'invitation';
+        }
+
+        return isset($data['redeemed_at']) && ! isset($data['matched_at']);
+    }
+
+    /**
+     * Mails the admins the manual step (same mail as the manual connector).
+     */
+    private function askAdmins(ServiceAccount $account, ConnectorAction $action, string $message): ConnectorResult
+    {
+        $admins = User::query()->where('is_admin', true)->get();
+
+        Notification::send($admins, new ManualSetupNeeded($account, $action));
+
+        return ConnectorResult::manual("{$message} Mailed {$admins->count()} admin(s).");
     }
 
     /**
@@ -563,6 +619,14 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
     private function forgetUser(ServiceAccount $account): void
     {
         $account->external_id = null;
-        $account->mergeConnectorData(['state' => self::REMOVED, 'matched_id' => null, 'matched_at' => null])->save();
+        $account->mergeConnectorData([
+            'state' => self::REMOVED,
+            'matched_id' => null,
+            'matched_at' => null,
+            'redeemed_at' => null,
+            'origin' => null,
+            'wizarr_username' => null,
+            'manual_suspend' => null,
+        ])->save();
     }
 }
