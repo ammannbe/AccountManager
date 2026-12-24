@@ -4,6 +4,7 @@ namespace App\Connectors;
 
 /**
  * Connector specific state of an account for the portal and the panel, e.g. an open invitation.
+ * The panel shows adminLabel instead of label if set (details the user does not need).
  */
 final readonly class ConnectorStatus
 {
@@ -16,5 +17,6 @@ final readonly class ConnectorStatus
         public ?string $detail = null,
         public ?string $url = null,
         public ?string $urlLabel = null,
+        public ?string $adminLabel = null,
     ) {}
 }

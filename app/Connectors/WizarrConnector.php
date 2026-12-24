@@ -214,7 +214,11 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
             self::EXPIRED, self::REVOKED => $account->status === AccountStatus::Active
                 ? new ConnectorStatus(__('Invitation expired'), 'danger', __('Ask an admin for a new invitation.'))
                 : null,
-            self::ACTIVE => new ConnectorStatus(__('Account created'), 'success'),
+            self::ACTIVE => match (true) {
+                (bool) ($data['manual_suspend'] ?? false) => new ConnectorStatus(__('Account created'), 'warning', adminLabel: __('Not disabled in Wizarr: disable :name by hand', ['name' => $this->wizarrName($account)])),
+                $this->isLinked($account) => new ConnectorStatus(__('Account created'), 'success', adminLabel: __('Linked with Wizarr user :name (ID :id)', ['name' => $this->wizarrName($account), 'id' => $account->external_id])),
+                default => new ConnectorStatus(__('Account created'), 'success'),
+            },
             self::SUSPENDED => new ConnectorStatus(__('Account disabled'), 'danger'),
             self::REMOVED => new ConnectorStatus(__('Account deleted in the service'), 'gray'),
             default => null,
@@ -456,13 +460,24 @@ class WizarrConnector implements ChecksExternalState, ServiceConnector
     }
 
     /**
-     * "juna (id 10)" for the log and the panel.
+     * "juna (id 10)" for the log.
      */
     private function userLabel(ServiceAccount $account): string
     {
-        $name = (string) (($account->connector_data['wizarr_username'] ?? null) ?: $account->external_username ?: '?');
+        return "{$this->wizarrName($account)} (id {$account->external_id})";
+    }
 
-        return "{$name} (id {$account->external_id})";
+    private function wizarrName(ServiceAccount $account): string
+    {
+        return (string) (($account->connector_data['wizarr_username'] ?? null) ?: $account->external_username ?: '?');
+    }
+
+    /**
+     * An existing Wizarr user linked by an admin (resolved, not from an own invitation).
+     */
+    private function isLinked(ServiceAccount $account): bool
+    {
+        return $account->external_id !== null && $this->matched($account) && ! $this->createdByConnector($account);
     }
 
     /**

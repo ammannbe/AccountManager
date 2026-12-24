@@ -72,7 +72,11 @@ class ServiceAccountsRelationManager extends RelationManager
                 TextColumn::make('status')->label(__('Status'))->badge(),
                 TextColumn::make('connector_status')
                     ->label(__('In the service'))
-                    ->state(fn (ServiceAccount $record): ?string => app(Connectors::class)->status($record)?->label)
+                    ->state(function (ServiceAccount $record): ?string {
+                        $status = app(Connectors::class)->status($record);
+
+                        return $status ? ($status->adminLabel ?? $status->label) : null;
+                    })
                     ->badge()
                     ->color(fn (ServiceAccount $record): string => app(Connectors::class)->status($record)->color ?? 'gray')
                     ->placeholder('–'),

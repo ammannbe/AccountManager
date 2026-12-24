@@ -129,6 +129,12 @@ class ServiceForm
                         Toggle::make('connector_config.allow_live_tv')
                             ->label(__('Allow live TV'))
                             ->visible(fn (Get $get): bool => $get('connector') === 'wizarr'),
+                        Toggle::make('connector_config.suspend_linked_users')
+                            ->label(__('Also disable linked users'))
+                            ->helperText(__('Users linked by "ID in the service" were not created by the connector. Off: suspending leaves them in Wizarr and mails the admins to disable them by hand; removing the access never deletes them. On: suspending disables them in Wizarr; caution, Wizarr deletes a user (with the account in the media server) if the disable fails or the server cannot disable users.'))
+                            ->default(false)
+                            ->columnSpanFull()
+                            ->visible(fn (Get $get): bool => $get('connector') === 'wizarr'),
                         Textarea::make('connector_config.instructions')
                             ->label(__('Instructions for the user'))
                             ->helperText(__('Shown in the portal to users with access, e.g. where and how to log in. No passwords.'))
