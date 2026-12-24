@@ -4,7 +4,8 @@
 Medienserver an (Emby, Jellyfin, Plex u. a.), mit zeitlich begrenzter Mitgliedschaft und REST-API.
 Im AccountManager ist das der Konnektor `wizarr` (Phase 9, `docs/KONZEPT.md` 5.5): Beim Freigeben
 erstellt das Konto eine Einladung und mailt den Link, beim Sperren deaktiviert es den User, beim
-Entfernen löscht es ihn.
+Entfernen löscht es ihn. Von Hand verknüpfte User (bestehende Wizarr-User) löscht es nie und
+deaktiviert sie nur mit der Einstellung «Verknüpfte User auch deaktivieren».
 
 ## 1. Wizarr in Portainer starten
 
@@ -76,6 +77,7 @@ Admin-Bereich → Dienste → Neu:
 | Einladung gültig für | 1, 7 oder 30 Tage oder unbegrenzt (Wizarr kennt nur diese Werte) |
 | Dauer des Zugangs | optional, Tage; danach beendet Wizarr den Zugang selbst. Leer = unbegrenzt (empfohlen: Sperren läuft über das Konto) |
 | Downloads / Live-TV erlauben | nach Wunsch |
+| Verknüpfte User auch deaktivieren | aus (empfohlen, `connector_config.suspend_linked_users`): Sperren lässt von Hand verknüpfte User in Wizarr unverändert und mailt den Admins, sie von Hand zu deaktivieren. An: Sperren deaktiviert auch sie; Wizarr löscht sie dabei unter Umständen (siehe Abschnitt 5) |
 
 ## 4. Ablauf
 
@@ -83,9 +85,9 @@ Admin-Bereich → Dienste → Neu:
 |---|---|---|
 | Zugang freigegeben (bzw. aktiv angelegt) | `provision` | Einladung für eine Nutzung erstellen; der User erhält den Link per Mail und sieht ihn im Portal unter «Meine Dienste», bis er ihn benutzt hat |
 | alle 15 Minuten (`connectors:check`) | Einladungen prüfen | benutzte Einladung → Wizarr-User suchen, ID und Benutzername am Zugang speichern; abgelaufene Einladung → im Portal «Einladung abgelaufen» |
-| gesperrt | `suspend` | User deaktivieren; noch offene Einladung widerrufen (löschen) |
-| entsperrt | `resume` | User wieder aktivieren; hat Wizarr einen vom Konto selbst zugeordneten User gelöscht, neue Einladung |
-| Zugang entfernt oder User gelöscht | `deprovision` | User löschen bzw. offene Einladung widerrufen |
+| gesperrt | `suspend` | eigener User (aus einer Einladung des Kontos): deaktivieren; verknüpfter User: nichts, Mail an die Admins «von Hand deaktivieren» (Protokoll «Von Hand»), ausser mit «Verknüpfte User auch deaktivieren»; noch offene Einladung widerrufen (löschen) |
+| entsperrt | `resume` | nur einen vom Konto deaktivierten User wieder aktivieren; hat Wizarr einen vom Konto selbst zugeordneten User gelöscht, neue Einladung; verknüpfter, nicht deaktivierter User: Mail an die Admins «von Hand wieder aktivieren» |
+| Zugang entfernt oder User gelöscht | `deprovision` | eigenen User löschen bzw. offene Einladung widerrufen; einen verknüpften User nie löschen (nur die Verknüpfung geht mit dem Zugang, Hinweis im Protokoll) |
 
 - Jeder Schritt läuft über die Queue mit Wiederholungen (6 Versuche über rund 5 Stunden) und steht im
   Konnektor-Protokoll (Admin-Bereich → Konnektor-Protokoll, oder auf der User-Seite beim Zugang).
@@ -94,7 +96,8 @@ Admin-Bereich → Dienste → Neu:
 - Fehler, die eine Wiederholung nicht behebt (falscher API-Schlüssel, ungültige Server-ID,
   Weiterleitung, fehlende Einstellungen), schlagen sofort fehl.
 - «Erneut versuchen» beim Zugang führt den Schritt zum aktuellen Status nochmals aus: bei offener
-  Einladung wird sie nochmals gemailt, nach einer abgelaufenen gibt es eine neue.
+  Einladung wird sie nochmals gemailt, nach einer abgelaufenen gibt es eine neue. Ein aktiver User
+  wird dabei nicht aktiviert (`enable` nur nach einer Sperre durch das Konto).
 - Kann das Konto eine benutzte Einladung keinem Wizarr-User zuordnen, erhalten die Admins einmal
   eine Mail; dann die Wizarr-User-ID beim Zugang unter «ID im Dienst» von Hand eintragen (siehe
   «Bestehende User verknüpfen»).
@@ -110,8 +113,16 @@ Hat jemand schon einen User in Emby/Wizarr, beim Hinzufügen (oder Bearbeiten) d
 - Der Konnektor löst den Wert zuerst auf: eine Zahl als Wizarr-User-ID, sonst als Benutzername
   (exakt, `GET /api/users?username=`), danach «Benutzername im Dienst» und die E-Mail-Adresse des
   Users (`?email=`). Nur ein eindeutiger Treffer zählt. Gespeichert werden die numerische ID und,
-  falls leer, der Benutzername; der User wird aktiviert (bzw. beim gesperrten Zugang deaktiviert),
-  es gibt **keine** Einladung.
+  falls leer, der Benutzername; es gibt **keine** Einladung und **kein** `enable` (ein bestehender
+  User ist schon aktiv; Wizarr meldet bei Emby für solche User sonst «Enable failed or not
+  supported …»). Die User-Seite zeigt «Verknüpft mit Wizarr-User juna (ID 10)».
+- Ein verknüpfter User gehört nicht dem Konto: Entfernen löscht ihn nie (Protokoll «… not deleted
+  (not created by the connector), manage in Wizarr»), Sperren lässt ihn ohne «Verknüpfte User auch
+  deaktivieren» unverändert und mailt den Admins (User-Seite: «In Wizarr nicht deaktiviert: … von
+  Hand deaktivieren»); beim Entsperren folgt die Mail «wieder aktivieren». Als eigener User gilt nur
+  ein User aus einer eingelösten Einladung des Kontos (`connector_data.origin = invitation`, ältere
+  Zugänge: `redeemed_at` ohne `matched_at`); ein von Hand eingetragener Wert gilt immer als
+  verknüpft, auch nach einer nicht zuordenbaren Einladung.
 - Die Emby-User-ID (GUID) ist nicht die Wizarr-User-ID; sie funktioniert nur, falls sie zufällig als
   Benutzername oder die E-Mail passt.
 - Ohne Treffer schlägt der Schritt sofort fehl (Mail an die Admins: «Wizarr-User "…" nicht
@@ -141,8 +152,8 @@ Version prüfen und in `/api/docs/` die folgenden Punkte vergleichen. Die Tests
 | `GET /api/invitations` → `{invitations: [{id, code, status (pending/used/expired), used_at, used_by, …}]}` | Einlösung erkennen |
 | `used_by` ist ein Text aus dem User-Objekt; bei v2026.10 die Standarddarstellung `<User 12>` (Flask-SQLAlchemy). Das Konto liest daraus die ID, sonst vergleicht es den Text mit dem Benutzernamen, sonst die E-Mail-Adresse des Users mit der in Wizarr | Wizarr-User zuordnen |
 | `GET /api/users` (optional `?username=`, `?email=`, je exakt) → `{users: [{id, username, email, server, server_type, expires, created_at}]}`; die Liste enthält **keinen** Einladungscode und keinen Status «deaktiviert» | Zuordnung |
-| `POST /api/users/{id}/disable` → `200 {message}`; kann der Server keine User deaktivieren, **löscht** Wizarr den User und meldet `… deleted (disable not supported by server)`. Emby und Jellyfin unterstützen Deaktivieren (`Policy.IsDisabled`) | Sperren; bei «deleted» vergisst das Konto die User-ID und lädt beim Entsperren neu ein |
-| `POST /api/users/{id}/enable` → `200 {message}`, auch bei Misserfolg (`Enable failed or not supported …`); Route `/users/<int:user_id>/…`, eine nicht-numerische oder unbekannte ID gibt `404` | Entsperren; Misserfolg = endgültiger Fehler mit Mail an die Admins |
+| `POST /api/users/{id}/disable` → `200 {message}`. Bis **v2026.12.2** (geprüft im Quellcode der Tags v2026.10.1 und v2026.12.2): liefert `disable_user()` `False`, **löscht** Wizarr den User (`delete_user()`, auch auf dem Medienserver, ohne Bestätigung) und meldet `… deleted (disable not supported by server)`; `False` heisst *jeder* Fehlschlag (User ohne Server, Emby/Jellyfin-Aufruf `GET /Users/<id>` bzw. `POST /Users/<id>/Policy` mit Fehler oder anderem Status als 200/204), nicht nur ein Servertyp ohne Deaktivieren. Seit `main` vom 2026-12-24 (PR #1585, noch nicht veröffentlicht): löschen nur noch bei Servertypen ohne Deaktivieren (Plex, Navidrome, Drop); ein fehlgeschlagenes Deaktivieren gibt `502` und lässt den User. Emby und Jellyfin unterstützen Deaktivieren (`Policy.IsDisabled`) | Sperren nur eigener User (verknüpfte nur mit «Verknüpfte User auch deaktivieren»); bei «deleted» vergisst das Konto die User-ID (Status «Konto im Dienst gelöscht»), der Zugang bleibt gesperrt und lädt beim Entsperren neu ein; `502` wird wiederholt |
+| `POST /api/users/{id}/enable` → `200 {message}`, auch bei Misserfolg (`Enable failed or not supported …`, gleicher Emby-Aufruf wie beim Deaktivieren); Route `/users/<int:user_id>/…`, eine nicht-numerische oder unbekannte ID gibt `404` | Entsperren nur nach einer Sperre durch das Konto (Status `suspended`); Misserfolg = endgültiger Fehler mit Mail an die Admins |
 | `DELETE /api/users/{id}`, `DELETE /api/invitations/{id}` → `200`, `404` wenn nicht vorhanden | Entfernen, Einladung widerrufen (404 gilt als erledigt) |
 | `401` bei falschem Schlüssel, `400` bei fehlender oder ungültiger Server-ID | sofortiger Fehler |
 
