@@ -114,10 +114,13 @@ class WizarrConnectorTest extends TestCase
         ]));
     }
 
-    private function redeemedAccount(AccountStatus $status = AccountStatus::Active): ServiceAccount
+    /**
+     * An account whose invitation was redeemed (state 'suspended': the connector disabled the user).
+     */
+    private function redeemedAccount(AccountStatus $status = AccountStatus::Active, string $state = 'active'): ServiceAccount
     {
         $account = $this->invitedAccount($status);
-        $account->forceFill(['external_id' => '12', 'external_username' => 'anna', 'connector_data' => ['state' => 'active', 'matched_id' => '12']])->saveQuietly();
+        $account->forceFill(['external_id' => '12', 'external_username' => 'anna', 'connector_data' => ['state' => $state, 'matched_id' => '12']])->saveQuietly();
 
         return $account->fresh() ?? $account;
     }
@@ -342,7 +345,7 @@ class WizarrConnectorTest extends TestCase
     public function test_resuming_fails_for_good_if_wizarr_cannot_enable_the_user(): void
     {
         Http::fake(['wizarr:5690/api/users/12/enable' => Http::response(['message' => 'Enable failed or not supported for user anna'])]);
-        $account = $this->redeemedAccount(AccountStatus::Active);
+        $account = $this->redeemedAccount(AccountStatus::Active, 'suspended');
         Queue::fake();
         $run = app(Connectors::class)->dispatch($account, ConnectorAction::Resume);
         $this->assertNotNull($run);
@@ -354,11 +357,10 @@ class WizarrConnectorTest extends TestCase
         $this->assertStringContainsString('could not enable', (string) $run->fresh()?->message);
     }
 
-    public function test_an_entered_wizarr_user_id_is_enabled_without_an_invitation(): void
+    public function test_an_entered_wizarr_user_id_is_linked_without_an_invitation_or_enable(): void
     {
         Http::fake([
             'wizarr:5690/api/users' => Http::response(['users' => [$this->wizarrUser(11, 'bob', 'bob@example.com'), $this->wizarrUser(12, 'anna_emby', null)], 'count' => 2]),
-            'wizarr:5690/api/users/12/enable' => Http::response(['message' => 'User anna_emby enabled successfully']),
         ]);
 
         $account = ServiceAccount::factory()->for($this->anna)->for($this->emby)->create(['status' => AccountStatus::Active, 'external_id' => '12']);
@@ -369,8 +371,82 @@ class WizarrConnectorTest extends TestCase
         $this->assertSame('active', $account->connector_data['state'] ?? null);
         $this->assertSame('12', $account->connector_data['matched_id'] ?? null);
         $this->assertSame(ConnectorRunStatus::Succeeded, $this->lastRun()->status);
-        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/api/invitations'));
+        $this->assertStringContainsString('Linked existing Wizarr user anna_emby (id 12)', (string) $this->lastRun()->message);
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/api/invitations') || str_contains($request->url(), '/enable'));
         Notification::assertNotSentTo($this->anna, ExternalInvitation::class);
+    }
+
+    /**
+     * Production case: Wizarr answers enable with 200 "Enable failed …" for a normal Emby user.
+     */
+    public function test_linking_an_entered_username_does_not_call_enable(): void
+    {
+        Http::fake([
+            'wizarr:5690/api/users?username=juna' => Http::response(['users' => [$this->wizarrUser(10, 'juna', 'juna@example.com')], 'count' => 1]),
+            'wizarr:5690/api/users/10/enable' => Http::response(['message' => 'Enable failed or not supported for user juna']),
+        ]);
+
+        $account = ServiceAccount::factory()->for($this->anna)->for($this->emby)->create(['status' => AccountStatus::Active, 'external_id' => 'juna']);
+
+        $account->refresh();
+        $this->assertSame('10', $account->external_id);
+        $this->assertSame('active', $account->connector_data['state'] ?? null);
+        $this->assertSame('juna', $account->connector_data['wizarr_username'] ?? null);
+        $run = $this->lastRun();
+        $this->assertSame(ConnectorRunStatus::Succeeded, $run->status);
+        $this->assertStringContainsString('Linked existing Wizarr user juna (id 10)', (string) $run->message);
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/enable'));
+        Notification::assertNotSentTo($this->admin, ConnectorFailed::class);
+    }
+
+    /**
+     * The failed provision run of a linked account (matched_id set by the old code) is retried.
+     */
+    public function test_retrying_the_failed_provision_of_a_linked_user_succeeds_without_enable(): void
+    {
+        Http::fake([
+            'wizarr:5690/api/users*' => Http::response(['users' => [$this->wizarrUser(10, 'juna', 'juna@example.com')], 'count' => 1]),
+            'wizarr:5690/api/users/10/enable' => Http::response(['message' => 'Enable failed or not supported for user juna']),
+        ]);
+        $account = ServiceAccount::withoutEvents(fn (): ServiceAccount => ServiceAccount::factory()->for($this->anna)->for($this->emby)->create([
+            'status' => AccountStatus::Active,
+            'external_id' => '10',
+            'external_username' => 'juna',
+            'connector_data' => ['state' => 'active', 'matched_id' => '10', 'matched_at' => now()->subHour()->toIso8601String(), 'link_failed_for' => null],
+        ]));
+        $run = ConnectorRun::query()->create([
+            'service_id' => $this->emby->id,
+            'service_account_id' => $account->id,
+            'user_id' => $this->anna->id,
+            'connector' => 'wizarr',
+            'action' => ConnectorAction::Provision,
+            'status' => ConnectorRunStatus::Failed,
+            'attempts' => 1,
+            'message' => 'Wizarr could not enable the user: Enable failed or not supported for user juna',
+            'finished_at' => now(),
+        ]);
+
+        app(Connectors::class)->retry($run);
+
+        $run->refresh();
+        $this->assertSame(ConnectorRunStatus::Succeeded, $run->status);
+        $this->assertStringContainsString('Linked existing Wizarr user juna (id 10)', (string) $run->message);
+        $this->assertSame('10', $account->fresh()?->external_id);
+        $this->assertSame('active', $this->data($account, 'state'));
+        Http::assertNothingSent();
+        Notification::assertNotSentTo($this->admin, ConnectorFailed::class);
+    }
+
+    public function test_retrying_an_active_account_does_not_enable_the_user(): void
+    {
+        Http::fake();
+        $account = $this->redeemedAccount();
+
+        app(Connectors::class)->resync($account);
+
+        Http::assertNothingSent();
+        $this->assertSame(ConnectorRunStatus::Succeeded, $this->lastRun()->status);
+        $this->assertSame('active', $this->data($account, 'state'));
     }
 
     public function test_an_entered_username_is_resolved_to_the_wizarr_user_id(): void
@@ -386,7 +462,7 @@ class WizarrConnectorTest extends TestCase
         $this->assertSame('12', $account->external_id);
         $this->assertSame('anna_emby', $account->external_username);
         $this->assertSame('active', $account->connector_data['state'] ?? null);
-        Http::assertSent(fn (Request $request): bool => $request->url() === 'http://wizarr:5690/api/users/12/enable');
+        Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/enable'));
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '/api/invitations'));
     }
 
@@ -443,7 +519,7 @@ class WizarrConnectorTest extends TestCase
             'wizarr:5690/api/users/12/enable' => Http::response(['error' => 'User not found'], 404),
             'wizarr:5690/api/invitations' => Http::response(['message' => 'Invitation created successfully', 'invitation' => $this->invitation(6, 'NEWCODE001')], 201),
         ]);
-        $account = $this->redeemedAccount(AccountStatus::Suspended);
+        $account = $this->redeemedAccount(AccountStatus::Suspended, 'suspended');
 
         app(Access::class)->reactivate($account, null, $this->admin);
 
