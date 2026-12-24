@@ -566,5 +566,16 @@
     ":service is only available on invitation or request. See the portal for the services you can use.": ":service ist nur auf Einladung oder Anfrage verfügbar. Im Portal siehst du die Dienste, die du nutzen kannst.",
     "Back to :service": "Zurück zu :service",
     "To the portal": "Zum Portal",
-    "Entry URL for the app (AUTH_OIDC_ENTRY_URL): :url": "Einstiegs-URL für die App (AUTH_OIDC_ENTRY_URL): :url"
+    "Entry URL for the app (AUTH_OIDC_ENTRY_URL): :url": "Einstiegs-URL für die App (AUTH_OIDC_ENTRY_URL): :url",
+    "Hand over (to another member)": "Übergeben (an ein anderes Mitglied)",
+    "Delete": "Löschen",
+    "Shared contents go to another member who has access to them (e.g. a household admin); without one they are deleted.": "Geteilte Inhalte gehen an ein anderes Mitglied, das Zugriff darauf hat (z. B. einen Haushalts-Admin); gibt es keines, werden sie gelöscht.",
+    "Shared contents are deleted as well; the other members lose them.": "Geteilte Inhalte werden ebenfalls gelöscht; die anderen Mitglieder verlieren sie.",
+    "Shared contents in the apps": "Geteilte Inhalte in den Apps",
+    "App default": "Standard der App",
+    "Each app follows its own setting.": "Jede App macht, was in ihr eingestellt ist.",
+    "Private contents (only the user's, shared with nobody) are always deleted. Shared contents are e.g. cookbooks or lists shared with a household or other users.": "Private Inhalte (nur dem User, mit niemandem geteilt) werden immer gelöscht. Geteilte Inhalte sind z. B. Kochbücher oder Listen, die mit einem Haushalt oder anderen Usern geteilt sind.",
+    "The user leaves all households and the connected apps delete them with their private contents. This cannot be undone.": "Der User verlässt alle Haushalte, und die angebundenen Apps löschen ihn mit seinen privaten Inhalten. Das lässt sich nicht rückgängig machen.",
+    "No app is notified.": "Keine App wird benachrichtigt.",
+    "Notified apps: :apps.": "Benachrichtigte Apps: :apps."
 }

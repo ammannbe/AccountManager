@@ -4,8 +4,8 @@ namespace App\Filament\Resources\Users\Pages;
 
 use App\Billing\BillingAddress;
 use App\Filament\Resources\QuittoInvoices\QuittoActions;
+use App\Filament\Resources\Users\DeleteUserAction;
 use App\Filament\Resources\Users\UserResource;
-use Filament\Actions\DeleteAction;
 use Filament\Resources\Pages\EditRecord;
 
 class EditUser extends EditRecord
@@ -16,7 +16,7 @@ class EditUser extends EditRecord
     {
         return [
             ...QuittoActions::user(),
-            DeleteAction::make(),
+            DeleteUserAction::make(),
         ];
     }
 
