@@ -157,17 +157,24 @@ Gemeinsames Format:
   "event_id": "9d2c6e1b-0a4f-4b3e-8c7d-6e5f4a3b2c1d",
   "type": "user.deleted",
   "occurred_at": "2026-11-07T09:00:00.000Z",
-  "data": { "user": { "sub": "4f0c2b9e-7d1a-4c55-9a0e-2b6f8d3c1a77" } }
+  "data": {
+    "user": { "sub": "4f0c2b9e-7d1a-4c55-9a0e-2b6f8d3c1a77" },
+    "shared_content": "transfer"
+  }
 }
 ```
 
 - **Auslöser:** Ein Admin löscht den User im Konto (Entscheid KONZEPT 11, «Account löschen»).
+- **`shared_content`** (optional, `"transfer"` | `"delete"`): Wahl des Admins für **diese** Löschung im Dialog «Geteilte Inhalte in den Apps» (Panel, User-Seite → Löschen): `transfer` = geteilte Inhalte an ein anderes Mitglied übergeben («Übergeben (an ein anderes Mitglied)»), `delete` = geteilte Inhalte löschen («Löschen»). Bei «Standard der App» (Vorgabe im Dialog) und bei Löschungen ohne Dialog (Code, Konsole) **fehlt das Feld**; dann gilt die Einstellung der App (z. B. `USER_DELETION_SHARED_HANDOVER` im RecipeManager). Private Inhalte werden in jedem Fall gelöscht.
+  - **Abwärtskompatibel:** Das Feld ist neu und optional; Apps, die es nicht kennen, ignorieren es und folgen weiter ihrer Einstellung. Andere Felder kommen nicht dazu.
+  - Unbekannte Werte (spätere Erweiterungen) behandelt die App wie ein fehlendes Feld (eigene Einstellung), nicht als Fehler.
+  - `transfer` ohne geeignetes Mitglied (niemand sonst hat Zugriff): die App löscht den Inhalt, wie sie es auch nach ihrer Einstellung täte.
 - **Empfänger:** jeder Dienst mit Webhook, in dem der User einen Zugang hat (beliebiger Status) oder früher einen hatte; ein Ereignis mit derselben `event_id` für alle. User ohne Identität lösen nichts aus.
 - **Vorher** verlässt der User alle Haushalte (`household.member_removed` bzw. `household.deleted`, siehe `HOUSEHOLDS-API.md` 4.5); diese Ereignisse kommen unabhängig von `user.deleted` an.
 - **Was die App tut:**
   1. Lokalen User mit dieser `sub` suchen; unbekannt → mit `2xx` quittieren, nichts tun.
   2. **Private Inhalte löschen** (nur dem User gehörend und mit niemandem geteilt), z. B. eigene Rezepte und Kochbücher ohne Freigaben, eigene Listen ohne weitere Mitglieder, Tokens und Sitzungen, Verknüpfungen (Passport-Clients/-Tokens), hochgeladene Dateien.
-  3. **Geteilte Inhalte** je nach App-Einstellung an einen anderen Admin des Haushalts bzw. ein anderes Mitglied übertragen oder löschen; Einzelfreigaben an den User entfernen.
+  3. **Geteilte Inhalte** nach `shared_content` (falls vorhanden), sonst nach App-Einstellung an einen anderen Admin des Haushalts bzw. ein anderes Mitglied übertragen oder löschen; Einzelfreigaben an den User entfernen.
   4. Den lokalen User löschen. Ein lokaler Notfall-Admin (ohne `sub`) ist nie betroffen.
   5. Idempotent: Ein erneut zugestelltes `user.deleted` findet keinen User mehr und wird quittiert.
 - Den Zugang zu einem Dienst entfernen ist **kein** `user.deleted`, sondern `entitlements.changed` mit `status: "none"`: Die App sperrt den User, löscht aber keine Daten.
@@ -220,5 +227,5 @@ Die App speichert pro lokalem User (mit `oidc_sub`) die zuletzt angewendeten Wer
 - [ ] Beim OIDC-Login 4.1 aufrufen und anwenden.
 - [ ] Täglicher Abgleich (Scheduler).
 - [ ] Prüfung bei jeder geschützten Aktion aus dem gespeicherten Stand (nicht nur aus dem Token).
-- [ ] `user.deleted`: private Inhalte löschen, geteilte nach App-Einstellung übertragen oder löschen, User löschen.
+- [ ] `user.deleted`: private Inhalte löschen, geteilte nach `shared_content` (optional, `transfer`|`delete`) bzw. ohne das Feld nach App-Einstellung übertragen oder löschen, User löschen.
 - [ ] Tests: Signatur, veraltete Version (Webhook ignoriert, API-Antwort mit kleinerer Version angewendet), fremder `service` (`422`), unbekannter `status`, `status` `suspended`/`none`, Admin-Flag mit beiden `AUTH_ADMIN_SOURCE`, `404` der API, `user.deleted` (auch doppelt und für unbekannte `sub`), Verhalten bei nicht erreichbarem Konto.
