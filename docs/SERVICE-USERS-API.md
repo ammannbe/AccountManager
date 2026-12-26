@@ -1,6 +1,6 @@
 # Benutzer pro Dienst: Schnittstelle für die Apps
 
-Stand: 2026-11-14 · Gilt für RecipeManager, Shoppinglist, Chorelist und jede weitere App mit `ACCOUNT_MANAGER_REPORT_USERS=true`. Hintergrund: `docs/KONZEPT.md`, Phase 10. Authentifizierung wie bei Haushalten und Freischaltungen (`docs/HOUSEHOLDS-API.md`, Abschnitt 1).
+Stand: 2026-12-26 · Gilt für RecipeManager, Shoppinglist, Chorelist und jede weitere App mit `ACCOUNT_MANAGER_REPORT_USERS=true`. Hintergrund: `docs/KONZEPT.md`, Phase 10. Authentifizierung wie bei Haushalten und Freischaltungen (`docs/HOUSEHOLDS-API.md`, Abschnitt 1).
 
 Die Apps melden dem Konto ihre User, auch lokale ohne Konto bzw. ohne Verknüpfung mit dem Anmeldedienst. Das Konto zeigt sie im Admin-Bereich unter «Benutzer pro Dienst» (wer nutzt noch einen lokalen Login, wer ist verknüpft, wer war lange nicht mehr da). Das Konto schickt nichts davon an andere Dienste; die Daten dienen nur der Übersicht der Admins.
 
@@ -89,7 +89,12 @@ Body: ein User-Objekt (Abschnitt 2). Nach Login, Registrierung, Änderung von Na
 
 ## 4. Zuordnung im Konto
 
-Ein gemeldeter User gehört zu einem User des Kontos, wenn `oidc_sub` übereinstimmt, sonst bei gleicher E-Mail-Adresse (Gross-/Kleinschreibung egal). Die Liste im Admin-Bereich zeigt Dienst, Name, E-Mail, «Verknüpft» (`oidc_sub` gesetzt), das zugeordnete Konto (mit Link), letzte Anmeldung und Erstellung; Filter nach Dienst, verknüpft ja/nein, mit/ohne Konto und «seit X Tagen nicht angemeldet» (inkl. nie). Beim Dienst stehen Anzahl und Anteil der verknüpften User.
+Ein gemeldeter User gehört zu einer Person (User des Kontos) in dieser Reihenfolge:
+
+1. **Gespeicherte Zuordnung** (Personenregister, nur durch Admins des Kontos): «Als Person importieren» (automatisch, über die E-Mail-Adresse), «Person zuordnen» bzw. CSV-Abgleich (manuell) oder «Zuordnung lösen» (manuell ohne Person: bleibt ohne Person, bis ein Admin wieder zuordnet).
+2. Sonst berechnet: gleiche `oidc_sub`, sonst gleiche E-Mail-Adresse (Gross-/Kleinschreibung egal).
+
+Die gespeicherte Zuordnung ist nicht Teil des User-Objekts: `PUT` und `POST` ersetzen nur die Felder aus Abschnitt 2 und lassen sie stehen, auch wenn sich E-Mail oder `oidc_sub` ändern. Löscht die App den User (`DELETE` oder nicht mehr gemeldet beim vollständigen Abgleich), verschwindet die Zuordnung mit dem Eintrag; die Person im Konto bleibt. Für die Apps ändert sich nichts. Die Liste im Admin-Bereich zeigt Dienst, Name, E-Mail, «Verknüpft» (`oidc_sub` gesetzt), das zugeordnete Konto (mit Link), letzte Anmeldung und Erstellung; Filter nach Dienst, verknüpft ja/nein, mit/ohne Konto und «seit X Tagen nicht angemeldet» (inkl. nie). Beim Dienst stehen Anzahl und Anteil der verknüpften User.
 
 Wird ein Dienst im Konto gelöscht, werden seine gemeldeten User mitgelöscht.
 
