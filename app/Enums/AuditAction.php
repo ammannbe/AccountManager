@@ -16,6 +16,7 @@ enum AuditAction: string implements HasColor, HasLabel
     case PersonsCsvImported = 'persons.csv_imported';
     case ServiceUserAssigned = 'service_user.assigned';
     case ServiceUserDetached = 'service_user.detached';
+    case ServiceUserIdentityReplaced = 'service_user.identity_replaced';
     case AccessGranted = 'access.granted';
     case AccessApproved = 'access.approved';
     case EmailRequested = 'email.requested';
@@ -36,6 +37,7 @@ enum AuditAction: string implements HasColor, HasLabel
             self::PersonsCsvImported => __('CSV review imported'),
             self::ServiceUserAssigned => __('Service user assigned'),
             self::ServiceUserDetached => __('Service user detached'),
+            self::ServiceUserIdentityReplaced => __('Assignment replaced by the identity'),
             self::AccessGranted => __('Access granted'),
             self::AccessApproved => __('Access approved'),
             self::EmailRequested => __('Email confirmation requested'),
@@ -53,7 +55,7 @@ enum AuditAction: string implements HasColor, HasLabel
     {
         return match ($this) {
             self::PersonDeleted, self::AppUserDeleted, self::AppUserDeletionFailed => 'danger',
-            self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged, self::AppUserDeletionRefused => 'warning',
+            self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged, self::AppUserDeletionRefused, self::ServiceUserIdentityReplaced => 'warning',
             self::AccessGranted, self::AccessApproved => 'success',
             default => 'gray',
         };

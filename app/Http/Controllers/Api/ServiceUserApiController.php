@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Accounts\PersonRegister;
+use App\Enums\LinkSource;
 use App\Http\Controllers\Controller;
 use App\Models\Service;
 use App\Models\ServiceUser;
@@ -43,11 +45,15 @@ class ServiceUserApiController extends Controller
 
         $removed = DB::transaction(function () use ($service, $users, $startedAt, $complete, $now): int {
             foreach (array_chunk($users, 500) as $chunk) {
+                $stored = $this->storedLinkSubs($service, array_column($chunk, 'external_id'));
+
                 ServiceUser::query()->upsert(
                     array_map(fn (array $user): array => [...$user, 'service_id' => $service->id, 'synced_at' => $now], $chunk),
                     ['service_id', 'external_id'],
                     ['email', 'name', 'oidc_sub', 'last_login_at', 'external_created_at', 'synced_at'],
                 );
+
+                $this->followNewIdentities($service, $chunk, $stored);
             }
 
             return $complete
@@ -66,10 +72,16 @@ class ServiceUserApiController extends Controller
         $service = $this->service($request);
         [$user] = $this->validUsers([$request->all()], prefix: false);
 
-        ServiceUser::query()->updateOrCreate(
-            ['service_id' => $service->id, 'external_id' => $user['external_id']],
-            [...$user, 'synced_at' => now()],
-        );
+        DB::transaction(function () use ($service, $user): void {
+            $stored = $this->storedLinkSubs($service, [$user['external_id']]);
+
+            ServiceUser::query()->updateOrCreate(
+                ['service_id' => $service->id, 'external_id' => $user['external_id']],
+                [...$user, 'synced_at' => now()],
+            );
+
+            $this->followNewIdentities($service, [$user], $stored);
+        });
 
         return response()->json(['ok' => true]);
     }
@@ -82,6 +94,52 @@ class ServiceUserApiController extends Controller
         ServiceUser::query()->where('service_id', $this->service($request)->id)->where('external_id', $id)->delete();
 
         return response()->noContent();
+    }
+
+    /**
+     * The `oidc_sub` before this report of the given users that have a stored link (auto, manual or
+     * detached), keyed by external id.
+     *
+     * @param  list<string>  $externalIds
+     * @return array<string, string|null>
+     */
+    private function storedLinkSubs(Service $service, array $externalIds): array
+    {
+        /** @var array<string, string|null> */
+        return ServiceUser::query()
+            ->where('service_id', $service->id)
+            ->whereIn('external_id', $externalIds)
+            ->where(fn ($query) => $query->whereNotNull('user_id')->orWhere('link_source', LinkSource::Manual))
+            ->pluck('oidc_sub', 'external_id')
+            ->all();
+    }
+
+    /**
+     * A newly reported or changed `oidc_sub` beats the stored link (PersonRegister::followIdentity());
+     * reports without a new identity keep it.
+     *
+     * @param  list<array{external_id: string, oidc_sub: string|null}>  $users
+     * @param  array<string, string|null>  $stored
+     */
+    private function followNewIdentities(Service $service, array $users, array $stored): void
+    {
+        $changed = [];
+
+        foreach ($users as $user) {
+            if ($user['oidc_sub'] !== null && array_key_exists($user['external_id'], $stored) && $stored[$user['external_id']] !== $user['oidc_sub']) {
+                $changed[] = $user['external_id'];
+            }
+        }
+
+        if ($changed === []) {
+            return;
+        }
+
+        $register = app(PersonRegister::class);
+
+        foreach (ServiceUser::query()->where('service_id', $service->id)->whereIn('external_id', $changed)->get() as $serviceUser) {
+            $register->followIdentity($serviceUser);
+        }
     }
 
     /**

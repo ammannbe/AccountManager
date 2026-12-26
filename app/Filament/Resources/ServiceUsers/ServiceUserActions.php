@@ -108,7 +108,7 @@ class ServiceUserActions
             ->authorize(fn (ServiceUser $record): bool => self::mayChange($record))
             ->modalDescription(fn (ServiceUser $record): string => ($hint = ServiceUserActions::suggestionLabel($record)) !== null
                 ? __('Suggestion: :hint', ['hint' => $hint])
-                : __('A manual assignment wins over the automatic match and survives the syncs of the app.'))
+                : __('A manual assignment wins over the automatic match until the app account is linked to the identity provider.'))
             ->schema(fn (ServiceUser $record): array => [
                 self::personSelect(),
                 Toggle::make('force')
@@ -137,7 +137,7 @@ class ServiceUserActions
             ->label(__('Assign person'))
             ->icon(Heroicon::OutlinedLink)
             ->authorize(self::mayManage(...))
-            ->modalDescription(__('A manual assignment wins over the automatic match and survives the syncs of the app.'))
+            ->modalDescription(__('A manual assignment wins over the automatic match until the app account is linked to the identity provider.'))
             ->schema([
                 self::personSelect(),
                 Toggle::make('force')

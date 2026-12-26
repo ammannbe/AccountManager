@@ -91,10 +91,19 @@ Body: ein User-Objekt (Abschnitt 2). Nach Login, Registrierung, Änderung von Na
 
 Ein gemeldeter User gehört zu einer Person (User des Kontos) in dieser Reihenfolge:
 
-1. **Gespeicherte Zuordnung** (Personenregister, nur durch Admins des Kontos): «Als Person importieren» (automatisch, über die E-Mail-Adresse), «Person zuordnen» bzw. CSV-Abgleich (manuell) oder «Zuordnung lösen» (manuell ohne Person: bleibt ohne Person, bis ein Admin wieder zuordnet).
+1. **Gespeicherte Zuordnung** (Personenregister, nur durch Admins des Kontos): «Als Person importieren» (automatisch, über die E-Mail-Adresse), «Person zuordnen» bzw. CSV-Abgleich (manuell) oder «Zuordnung lösen» (manuell ohne Person: bleibt ohne Person, bis ein Admin wieder zuordnet oder die App eine Identität meldet, siehe unten).
 2. Sonst berechnet: gleiche `oidc_sub`, sonst gleiche E-Mail-Adresse (Gross-/Kleinschreibung egal).
 
-Die gespeicherte Zuordnung ist nicht Teil des User-Objekts: `PUT` und `POST` ersetzen nur die Felder aus Abschnitt 2 und lassen sie stehen, auch wenn sich E-Mail oder `oidc_sub` ändern. Löscht die App den User (`DELETE` oder nicht mehr gemeldet beim vollständigen Abgleich), verschwindet die Zuordnung mit dem Eintrag; die Person im Konto bleibt. Für die Apps ändert sich nichts. Die Liste im Admin-Bereich zeigt Dienst, Name, E-Mail, «Verknüpft» (`oidc_sub` gesetzt), das zugeordnete Konto (mit Link), letzte Anmeldung und Erstellung; Filter nach Dienst, verknüpft ja/nein, mit/ohne Konto und «seit X Tagen nicht angemeldet» (inkl. nie). Beim Dienst stehen Anzahl und Anteil der verknüpften User.
+Die gespeicherte Zuordnung ist nicht Teil des User-Objekts: `PUT` und `POST` ersetzen nur die Felder aus Abschnitt 2 und lassen sie stehen, auch wenn sich E-Mail oder Name ändern oder `oidc_sub` geleert wird.
+
+**Die Identität geht der gespeicherten Zuordnung vor.** Meldet eine App (`PUT` oder `POST`) für einen User mit gespeicherter Zuordnung eine **neue** `oidc_sub` (vorher leer oder eine andere), ist das App-Konto nachweislich mit dieser Identität verknüpft:
+
+- Gehört die Identität der zugeordneten Person, fällt die gespeicherte Zuordnung weg; ab dann gilt die berechnete (gleiche Person, Liste «automatisch (berechnet)»).
+- Gehört sie einer **anderen** Person, gewinnt die Identität: die gespeicherte Zuordnung fällt ebenfalls weg, die berechnete zeigt auf die Person der Identität. Das Konto schreibt einen Eintrag ins Änderungsprotokoll (ohne handelnde Person; Dienst, ID in der App, bisherige und neue Person-ID, keine Adressen oder Namen) und zeigt in der Liste 30 Tage lang «Zuordnung durch Anmeldedienst ersetzt» (bis ein Admin neu zuordnet, importiert oder löst).
+- Das gilt auch für eine **gelöste** Zeile: die verknüpfte Identität ist stärker als das «Zuordnung lösen» eines Admins.
+- Hat keine Person im Konto diese Identität, bleibt die gespeicherte Zuordnung; die Liste zeigt «Anmeldedienst-Identität ohne Person».
+
+Eine Meldung mit unveränderter `oidc_sub` ändert die Zuordnung nie: ordnet ein Admin danach von Hand neu zu, überlebt das alle weiteren Abgleiche, bis die App wieder eine andere Identität meldet. Für bestehende Zeilen wendet `php artisan service-users:reconcile-links` (mit `--dry-run` nur anzeigen) dieselbe Regel einmalig auf alle Zeilen mit `oidc_sub` und gespeicherter Zuordnung an (nach dem Deploy; wiederholbar, ein zweiter Lauf ändert nichts mehr, setzt aber spätere Handzuordnungen gegen die Identität wieder zurück). Löscht die App den User (`DELETE` oder nicht mehr gemeldet beim vollständigen Abgleich), verschwindet die Zuordnung mit dem Eintrag; die Person im Konto bleibt. Für die Apps ändert sich nichts. Die Liste im Admin-Bereich zeigt Dienst, Name, E-Mail, «Verknüpft» (`oidc_sub` gesetzt), das zugeordnete Konto (mit Link), letzte Anmeldung und Erstellung; Filter nach Dienst, verknüpft ja/nein, mit/ohne Konto und «seit X Tagen nicht angemeldet» (inkl. nie). Beim Dienst stehen Anzahl und Anteil der verknüpften User.
 
 Wird ein Dienst im Konto gelöscht, werden seine gemeldeten User mitgelöscht.
 
