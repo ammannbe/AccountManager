@@ -6,6 +6,7 @@ use App\Accounts\PruneInvitations;
 use App\Accounts\UsernameGenerator;
 use App\Announcements\Announcements;
 use App\Audit\Audit;
+use App\Avatars\Avatars;
 use App\Billing\Billing;
 use App\Billing\BillingException;
 use App\Connectors\ConnectorException;
@@ -393,6 +394,36 @@ Artisan::command('audit:prune {--months=24 : Keep the entries of this many month
 
     $this->info("Pruned {$pruned} audit entry(ies) older than {$months} months.");
 })->purpose('Delete audit log entries older than 24 months');
+
+Artisan::command('avatars:sync {--user= : Only this person (id)} {--dry-run : Only show what would be sent} {--force : Also send to targets that already have the current picture}', function (Avatars $avatars) {
+    $dryRun = (bool) $this->option('dry-run');
+    $query = User::query()->orderBy('id');
+
+    if ($this->option('user') !== null) {
+        $query->whereKey((int) $this->option('user'));
+    } else {
+        // Persons with a picture to send, and persons whose removal may not have gone through.
+        $query->where(fn ($persons) => $persons->whereNotNull('avatar_consent_at')->orWhereHas('avatarSyncs'));
+    }
+
+    $queued = 0;
+
+    foreach ($query->cursor() as $person) {
+        $due = $avatars->due($person, (bool) $this->option('force'));
+
+        foreach ($due as $target) {
+            $this->line(($dryRun ? 'Would ' : '')."{$target['action']} #{$person->id} → {$target['label']}");
+        }
+
+        if (! $dryRun) {
+            $avatars->dispatchDue($person, $due);
+        }
+
+        $queued += count($due);
+    }
+
+    $this->info(($dryRun ? 'Dry run: ' : '')."{$queued} avatar sync(s) ".($dryRun ? 'due.' : 'queued.'));
+})->purpose('Send person avatars to the identity provider and the Emby users where they are missing');
 
 Schedule::command('announcements:publish')->everyMinute()->withoutOverlapping();
 Schedule::command('entitlements:refresh')->everyFifteenMinutes();

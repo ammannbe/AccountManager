@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Avatars\Avatars;
 use App\Enums\AccountStatus;
 use App\Enums\LoginState;
 use App\Enums\ModeratorLevel;
@@ -9,6 +10,7 @@ use App\Models\Registration;
 use App\Models\User;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\ImageColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -24,6 +26,14 @@ class UsersTable
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->withExists(['registrations as has_pending_email' => self::pending(...)]))
             ->defaultSort('name')
             ->columns([
+                // The private avatar route (versioned URL) or the initials; never a public file.
+                ImageColumn::make('avatar')
+                    ->label('')
+                    ->state(fn (User $record): ?string => app(Avatars::class)->url($record))
+                    ->defaultImageUrl(fn (User $record): string => Avatars::placeholder($record))
+                    ->circular()
+                    ->imageSize(32)
+                    ->extraImgAttributes(['alt' => '', 'loading' => 'lazy']),
                 TextColumn::make('name')
                     ->label(__('Name'))
                     ->searchable(['name', 'first_name', 'last_name'])
