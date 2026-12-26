@@ -403,7 +403,8 @@ class AccountInvitationTest extends TestCase
     public function test_redeeming_runs_the_connectors_like_any_activation(): void
     {
         $manual = Service::factory()->create(['key' => 'manual-service', 'connector' => 'manual', 'requires_email' => false]);
-        [, $token] = $this->invite(['service_ids' => [$manual->id]]);
+        // Only services without an email requirement: the confirmation is switched on explicitly.
+        [, $token] = $this->invite(['service_ids' => [$manual->id], 'requires_email' => true]);
 
         $this->join($token);
         $this->post(route('registrations.confirm', ['token' => $this->confirmToken()]))->assertOk();

@@ -24,6 +24,7 @@ use Illuminate\Support\Str;
  * @property string|null $last_name
  * @property string|null $email Preset address (lower case): the invitation is bound to it
  * @property string|null $username Preset by an admin
+ * @property bool $requires_email Off: redeemed on the join page without an address (all services need none)
  * @property string|null $locale
  * @property Carbon $expires_at
  * @property Carbon|null $completed_at
@@ -50,6 +51,7 @@ class AccountInvitation extends Model
      */
     protected $attributes = [
         'confirmation_sent_count' => 0,
+        'requires_email' => true,
     ];
 
     /**
@@ -62,6 +64,7 @@ class AccountInvitation extends Model
             'completed_at' => 'datetime',
             'revoked_at' => 'datetime',
             'confirmation_sent_count' => 'integer',
+            'requires_email' => 'boolean',
         ];
     }
 
@@ -100,6 +103,16 @@ class AccountInvitation extends Model
     public function isOpen(): bool
     {
         return $this->status() === InvitationStatus::Open;
+    }
+
+    /**
+     * The invited person confirms an address (double opt-in) unless the invitation was created without
+     * and none of its services needs one now (a service switched to requires_email since, or no service
+     * left, falls back to the confirmation).
+     */
+    public function needsEmail(): bool
+    {
+        return $this->requires_email || $this->services->isEmpty() || $this->services->contains(fn (Service $service): bool => (bool) $service->requires_email);
     }
 
     public function hasPresetName(): bool

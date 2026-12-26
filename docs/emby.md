@@ -78,6 +78,15 @@ bzw. App (`/DisplayPreferences`); sie werden **nicht** kopiert. Bibliotheken (`E
   weiter (nur solange er sich nie angemeldet hat).
 - **Einladungen:** Dienste mit Emby in einer Einladung funktionieren ohne Weiteres: die bestätigte
   Person erhält den Benutzernamen der Einladung und damit den Emby-User.
+- **Einladung ohne E-Mail:** Hat der Emby-Dienst «E-Mail-Adresse nötig» aus und enthält die
+  Einladung nur solche Dienste, ist sie «ohne E-Mail» (Schalter «E-Mail-Bestätigung verlangen» aus,
+  Standard 7 Tage, `INVITATION_LIFETIME_DAYS_NO_EMAIL`). Die eingeladene Person gibt auf der
+  Einladungsseite Namen und ihr **Emby-Passwort** ein; das Konto erstellt sofort die Person (nur
+  gelistet), den Emby-User wie oben und setzt dann ihr Passwort (`POST /Users/{id}/Password`), alles
+  in derselben Anfrage. Ist Emby nicht erreichbar oder lehnt ab, bleibt nichts zurück (ein schon
+  erstellter Emby-User wird wieder gelöscht) und der Link bleibt gültig. Danach meldet sie sich in
+  Emby mit dem Benutzernamen (`vorname.nachname`, auf der Abschlussseite) und diesem Passwort an;
+  vergisst sie es, setzt ein Admin oder Moderator ab Stufe 2 ein Initialpasswort (unten).
 
 ### Bestehende User verknüpfen
 
@@ -97,6 +106,10 @@ Emby-User gehört höchstens zu einem Zugang.
   dient auch als «Passwort vergessen».
 - **«Passwort-Hinweis»** (Admins und Moderatoren, die die Person verwalten; User-Seite beim Zugang):
   Mail an die Person, wie sie das Passwort im Portal setzt. Kein Passwort, kein Zurücksetzen.
+- **Auf der Einladungsseite** (Einladung ohne E-Mail, Abschnitt 3): das Passwort zweimal,
+  mindestens 12 Zeichen; es geht direkt an Emby, wird nicht gespeichert, nicht über die Queue
+  geschickt und nicht protokolliert (auch nicht in Fehlermeldungen oder im Konnektor-Lauf); das
+  Änderungsprotokoll vermerkt nur «Passwort im Dienst gesetzt» (Einladung, ohne handelnde Person).
 - **Personen ohne Login** (ohne E-Mail bzw. ohne Identität in Pocket ID, «nur gelistet»): Der Dienst
   braucht «E-Mail-Adresse nötig» aus; Admins oder Moderatoren ab Stufe 2 erteilen den Zugang im
   Admin-Bereich, der Emby-User entsteht wie oben, es geht keine Mail an die Person. Beim Zugang gibt
@@ -160,7 +173,7 @@ bilden genau diese Antworten nach; gegen einen echten Emby-Server ist noch **nic
 | `GET /Users` → Liste von UserDto `{Name, Id, Policy, Configuration, LastLoginDate, DateCreated}` (auch `{Items: […]}` wird akzeptiert); enthält auch deaktivierte und ausgeblendete User | Namenssuche, Abgleich, Übernahme | nein |
 | `GET /Users/{id}` → UserDto mit `Policy` und `Configuration`; `404` für unbekannte IDs | Vorlage, Sperren | nein |
 | `POST /Users/New {Name}` → UserDto mit `Id`, ohne Passwort; `400` bei vergebenem Namen | erstellen | nein (Wizarr verwendet dasselbe) |
-| `POST /Users/{id}/Password {Id, CurrentPw: "", NewPw, ResetPassword: false}` setzt mit dem API-Schlüssel ein neues Passwort **ohne** das alte, auch bei einem User, der schon eines hat | zufälliges Passwort, Portal, Initialpasswort | nein; Wizarr nutzt den Aufruf für neue User und zum Zurücksetzen. Falls Emby das alte verlangt: zuerst `ResetPassword: true`, dann setzen (nicht umgesetzt) |
+| `POST /Users/{id}/Password {Id, CurrentPw: "", NewPw, ResetPassword: false}` setzt mit dem API-Schlüssel ein neues Passwort **ohne** das alte, auch bei einem User, der schon eines hat | zufälliges Passwort, Portal, Initialpasswort, Einladung ohne E-Mail (direkt nach dem zufälligen) | nein; Wizarr nutzt den Aufruf für neue User und zum Zurücksetzen. Falls Emby das alte verlangt: zuerst `ResetPassword: true`, dann setzen (nicht umgesetzt) |
 | `POST /Users/{id}/Policy` ersetzt die ganze Policy (`IsDisabled`, `IsAdministrator`, `EnabledFolders` als Guid-Liste, …) | Vorlage, Sperren, Entsperren | nein (Wizarr verwendet dasselbe) |
 | `POST /Users/{id}/Configuration` ersetzt die Konfiguration (Sprachen, Ansichten) | Vorlage | nein |
 | `DELETE /Users/{id}` → `204`, `404` wenn nicht vorhanden | entfernen | nein (Wizarr verwendet dasselbe) |

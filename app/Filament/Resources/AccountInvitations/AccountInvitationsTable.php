@@ -21,7 +21,8 @@ final class AccountInvitationsTable
                 ->with(['creator', 'completedUser', 'services'])
                 ->withExists(['registrations as has_pending_confirmation' => fn (Builder $registrations) => $registrations->whereNull('confirmed_at')->where('expires_at', '>', now())]))
             ->defaultSort('id', 'desc')
-            ->description(fn (): string => __('Links to send yourself. Unused invitations are deleted :days days after they expire or were revoked; redeemed ones stay as a log.', ['days' => (int) config('invitations.prune_grace_days', 14)]))
+            ->description(fn (): string => __('Links to send yourself. Unused invitations are deleted :days days after they expire or were revoked; redeemed ones stay as a log.', ['days' => (int) config('invitations.prune_grace_days', 14)])
+                .' '.__('«without email»: the account is set up right on the invitation page (only services without an email requirement, e.g. Emby).'))
             ->emptyStateHeading(__('No invitations yet'))
             ->emptyStateDescription(__('Create an invitation and send the link yourself, e.g. in a chat.'))
             ->columns([
@@ -32,6 +33,12 @@ final class AccountInvitationsTable
                     ->description(fn (AccountInvitation $record): ?string => $record->isOpen() && $record->getAttribute('has_pending_confirmation')
                         ? (string) __('Waiting for the email confirmation')
                         : null),
+                TextColumn::make('requires_email')
+                    ->label(__('Confirmation'))
+                    ->state(fn (AccountInvitation $record): ?string => $record->requires_email ? null : (string) __('without email'))
+                    ->badge()
+                    ->color('warning')
+                    ->placeholder(__('Email')),
                 TextColumn::make('note')->label(__('Note'))->wrap()->limit(60)->placeholder('–')->searchable(),
                 TextColumn::make('preset')
                     ->label(__('For'))

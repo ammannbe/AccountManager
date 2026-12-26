@@ -44,6 +44,7 @@ Route::post('confirm/{token}', [RegistrationController::class, 'confirm'])->midd
 // Invitation by link (App\Accounts\Invitations): independent of AUTH_SIGNUP_ENABLED. `join/sent` comes
 // before `join/{token}`; every invalid token gets the same neutral page.
 Route::get('join/sent', [AccountInvitationController::class, 'sent'])->name('invitations.join.sent');
+Route::get('join/done', [AccountInvitationController::class, 'done'])->name('invitations.join.done');
 Route::get('join/{token}', [AccountInvitationController::class, 'show'])->middleware('throttle:20,1')->name('invitations.join');
 Route::post('join/{token}', [AccountInvitationController::class, 'store'])->middleware('throttle:10,1')->name('invitations.join.store');
 Route::get('join/{token}/login', [AccountInvitationController::class, 'login'])->middleware('throttle:10,1')->name('invitations.join.login');

@@ -17,6 +17,9 @@ return [
     // Default validity of a new invitation (the inviter chooses per invitation).
     'lifetime_days' => (int) env('INVITATION_LIFETIME_DAYS', 14),
 
+    // Default validity of an invitation without an email address (the link is the only proof).
+    'lifetime_days_no_email' => (int) env('INVITATION_LIFETIME_DAYS_NO_EMAIL', 7),
+
     // Expired or revoked invitations stay this long (extend or new link possible), then invitations:prune deletes them.
     'prune_grace_days' => (int) env('INVITATION_PRUNE_GRACE_DAYS', 14),
 
