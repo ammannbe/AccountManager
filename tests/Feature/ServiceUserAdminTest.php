@@ -78,8 +78,8 @@ class ServiceUserAdminTest extends TestCase
         Livewire::test(ListServiceUsers::class)
             ->assertCanSeeTableRecords([$this->linked, $this->local, $this->stale])
             ->assertTableColumnStateSet('matchedUser.name', 'Anna Konto', $this->linked)
-            ->assertTableColumnStateSet('linked', true, $this->linked)
-            ->assertTableColumnStateSet('linked', false, $this->local)
+            ->assertTableColumnStateSet('linked', 'linked', $this->linked)
+            ->assertTableColumnStateSet('linked', 'local', $this->local)
             ->assertSee(UserResource::getUrl('edit', ['record' => $this->anna]));
 
         Livewire::test(ListServiceUsers::class)

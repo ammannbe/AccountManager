@@ -169,6 +169,29 @@ class ServiceUser extends Model
     }
 
     /**
+     * Users reported by an app (through the API), not listed by a connector (Emby, Vaultwarden):
+     * only these can be linked to the identity provider (oidc_sub).
+     *
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @return Builder<TModel>
+     */
+    public static function onlyReportedByApp(Builder $query): Builder
+    {
+        return $query->whereHas('service', fn (Builder $query) => $query->whereNotIn('connector', app(ConnectorRegistry::class)->listingKeys()));
+    }
+
+    /**
+     * Linked to the identity provider (oidc_sub); null for rows listed by a connector, whose service
+     * has no such link.
+     */
+    public function identityLinked(): ?bool
+    {
+        return $this->listedByConnector() ? null : $this->oidc_sub !== null;
+    }
+
+    /**
      * Reported users whose effective person is the given user.
      *
      * @param  Builder<ServiceUser>  $query

@@ -79,12 +79,11 @@ class ServiceUserResource extends Resource
                 TextColumn::make('name')->label(__('Name'))->searchable()->sortable()->placeholder('–'),
                 TextColumn::make('email')->label(__('Email'))->searchable()->sortable()->placeholder('–'),
                 IconColumn::make('linked')
-                    ->label(__('Linked'))
-                    ->state(fn (ServiceUser $record): bool => $record->oidc_sub !== null)
-                    ->boolean()
-                    ->tooltip(fn (ServiceUser $record): string => $record->oidc_sub !== null
-                        ? __('The account in the app is linked to the identity provider.')
-                        : __('Local account in the app, not linked.')),
+                    ->label(__('Identity provider'))
+                    ->state(fn (ServiceUser $record): string => self::identityState($record))
+                    ->icon(fn (string $state): Heroicon => self::identityIcon($state))
+                    ->color(fn (string $state): string => self::identityColor($state))
+                    ->tooltip(fn (ServiceUser $record): string => self::identityTooltip($record)),
                 TextColumn::make('matchedUser.name')
                     ->label(__('Account'))
                     ->placeholder(__('None'))
@@ -109,11 +108,14 @@ class ServiceUserResource extends Resource
             ])
             ->filters([
                 SelectFilter::make('service')->label(__('Service'))->relationship('service', 'name'),
+                // Apps only: rows a connector lists (Emby, Vaultwarden) are neither linked nor not linked.
                 TernaryFilter::make('linked')
-                    ->label(__('Linked'))
+                    ->label(__('Identity provider'))
+                    ->trueLabel(__('Linked to the identity provider'))
+                    ->falseLabel(__('Not linked to the identity provider'))
                     ->queries(
-                        true: fn (Builder $query) => $query->whereNotNull('service_users.oidc_sub'),
-                        false: fn (Builder $query) => $query->whereNull('service_users.oidc_sub'),
+                        true: fn (Builder $query) => ServiceUser::onlyReportedByApp($query)->whereNotNull('service_users.oidc_sub'),
+                        false: fn (Builder $query) => ServiceUser::onlyReportedByApp($query)->whereNull('service_users.oidc_sub'),
                     ),
                 TernaryFilter::make('matched')
                     ->label(__('Account'))
@@ -157,6 +159,49 @@ class ServiceUserResource extends Resource
                     ServiceUserActions::bulkDeleteInApp(),
                 ]),
             ]);
+    }
+
+    /**
+     * State of the «Identity provider» column: linked, local, or none (a service without that link,
+     * shown as a neutral dash instead of a red cross).
+     */
+    public static function identityState(ServiceUser $record): string
+    {
+        return match ($record->identityLinked()) {
+            true => 'linked',
+            false => 'local',
+            null => 'none',
+        };
+    }
+
+    public static function identityIcon(string $state): Heroicon
+    {
+        return match ($state) {
+            'linked' => Heroicon::OutlinedCheckCircle,
+            'local' => Heroicon::OutlinedXCircle,
+            default => Heroicon::Minus,
+        };
+    }
+
+    public static function identityColor(string $state): string
+    {
+        return match ($state) {
+            'linked' => 'success',
+            'local' => 'danger',
+            default => 'gray',
+        };
+    }
+
+    /**
+     * Tooltip of the «Identity provider» column: linked, local, or a service without that link.
+     */
+    public static function identityTooltip(ServiceUser $record): string
+    {
+        return match ($record->identityLinked()) {
+            true => __('Linked to the identity provider: the account in the app is linked to the identity provider.'),
+            false => __('Not linked to the identity provider: local account in the app.'),
+            null => __(':service is not linked to the identity provider; the connector lists its users.', ['service' => $record->service->name]),
+        };
     }
 
     public static function getPages(): array
