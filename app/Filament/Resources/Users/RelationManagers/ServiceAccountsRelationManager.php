@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Users\RelationManagers;
 use App\Accounts\Access;
 use App\Audit\Audit;
 use App\Auth\Permissions;
+use App\Connectors\ConnectorException;
 use App\Connectors\ConnectorRegistry;
 use App\Connectors\Connectors;
 use App\Connectors\EmbyConnector;
@@ -16,6 +17,7 @@ use App\Models\Service;
 use App\Models\ServiceAccount;
 use App\Models\User;
 use App\Notifications\ServicePasswordHint;
+use App\Support\HandoverPassword;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
@@ -187,6 +189,40 @@ class ServiceAccountsRelationManager extends RelationManager
                         app(Audit::class)->recordByStaff(AuditAction::ConnectorPasswordHint, $record, ['service' => $record->service->key, 'person_id' => $record->user_id]);
                         Notification::make()->title(__('Hint sent.'))->success()->send();
                     }),
+                Action::make('initialPassword')
+                    ->authorize(fn (): bool => Permissions::canManage(Permissions::actor(), $this->owner()))
+                    ->label(__('Set initial password'))
+                    ->icon(Heroicon::OutlinedLockClosed)
+                    ->color('gray')
+                    ->requiresConfirmation()
+                    ->modalHeading(fn (ServiceAccount $record): string => __('Set an initial password for :service?', ['service' => $record->service->name]))
+                    ->modalDescription(fn (ServiceAccount $record): string => __('The person has no login to the portal and cannot set the password there. A new random password is set in :service right away (an old one stops working) and shown to you once, to hand it over in person. It is not stored anywhere.', ['service' => $record->service->name]))
+                    ->visible(fn (ServiceAccount $record): bool => $this->ownerWithoutLogin() && self::setsPassword($record))
+                    ->action(function (ServiceAccount $record, Action $action): void {
+                        $owner = $this->owner();
+
+                        // Persons with a login set it themselves in the portal.
+                        if (! Permissions::canManage(Permissions::actor(), $owner) || ! $this->ownerWithoutLogin() || ! self::setsPassword($record)) {
+                            throw new AuthorizationException(__('You may not set this password.'));
+                        }
+
+                        $connector = app(ConnectorRegistry::class)->for($record->service);
+                        $password = HandoverPassword::generate();
+
+                        try {
+                            if (! $connector instanceof SetsExternalPassword) {
+                                throw ConnectorException::permanent('The connector sets no passwords.');
+                            }
+
+                            $connector->setPassword($record, $password);
+                        } catch (ConnectorException) {
+                            Notification::make()->title(__('The password could not be set in :service. Please try again later.', ['service' => $record->service->name]))->danger()->send();
+                            $action->halt();
+                        }
+
+                        app(Audit::class)->recordByStaff(AuditAction::ConnectorPasswordSet, $record, ['service' => $record->service->key, 'person_id' => $record->user_id, 'initial' => true]);
+                        $this->replaceMountedAction('showInitialPassword', ['password' => $password, 'service' => $record->service->name, 'username' => $record->external_username]);
+                    }),
                 Action::make('connectorLog')
                     ->authorize(fn (): bool => Permissions::isAdmin())
                     ->before(fn () => Permissions::authorize(Permissions::ADMINISTER))
@@ -277,6 +313,22 @@ class ServiceAccountsRelationManager extends RelationManager
     private static function hasConnector(ServiceAccount $account): bool
     {
         return ! app(ConnectorRegistry::class)->isPassive($account->service->connector);
+    }
+
+    /**
+     * Shows the initial password once (opened by initialPassword); it is not stored anywhere.
+     */
+    public function showInitialPasswordAction(): Action
+    {
+        return Action::make('showInitialPassword')
+            ->modalHeading(fn (array $arguments): string => __('Initial password for :service', ['service' => (string) ($arguments['service'] ?? '')]))
+            ->modalDescription(fn (array $arguments): string => __('Hand it over in person; it is shown only now and stored nowhere. The person can change it later in :service.', ['service' => (string) ($arguments['service'] ?? '')]))
+            ->schema(fn (array $arguments): array => [
+                TextEntry::make('username')->label(__('Username'))->state((string) ($arguments['username'] ?? ''))->copyable()->fontFamily('mono'),
+                TextEntry::make('password')->label(__('Password'))->state((string) ($arguments['password'] ?? ''))->copyable()->fontFamily('mono'),
+            ])
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel(__('Close'));
     }
 
     /**
