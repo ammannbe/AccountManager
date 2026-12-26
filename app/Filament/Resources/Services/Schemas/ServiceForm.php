@@ -95,6 +95,17 @@ class ServiceForm
                             ->required()
                             ->live()
                             ->columnSpanFull(),
+                        Select::make('connector_config.service_username')
+                            ->label(__('Username in the service'))
+                            ->options([
+                                Service::USERNAME_NONE => __('Not shown'),
+                                Service::USERNAME_FROM_ACCOUNT => __('Username in the account (Pocket ID)'),
+                            ])
+                            ->default(Service::USERNAME_NONE)
+                            ->selectablePlaceholder(false)
+                            ->helperText(__('Shown to the person in the portal and to admins on the person page, unless a username is entered on the account. Only choose «Username in the account» if the service really uses the Pocket ID username as its user id (e.g. Forgejo with USERNAME = nickname). Nextcloud with --mapping-uid=sub uses the Pocket ID user id: leave it off there; changing the mapping of a running Nextcloud creates new accounts (see docs/nextcloud-forgejo.md).'))
+                            ->columnSpanFull()
+                            ->visible(fn (Get $get): bool => $get('connector') === ConnectorRegistry::DEFAULT),
                         TextInput::make('connector_config.base_url')
                             ->label(__('Emby URL'))
                             ->helperText(__('Reachable from the AccountManager, e.g. http://emby:8096 or https://emby.example.com (http or https only; redirects are not followed).'))
@@ -229,6 +240,7 @@ class ServiceForm
     public static function fillConnector(array $data, Service $record): array
     {
         $data['connector_config'] = Arr::except($record->connector_config ?? [], ['api_key', 'template_snapshot']);
+        $data['connector_config']['service_username'] ??= Service::USERNAME_NONE;
 
         return $data;
     }
@@ -246,6 +258,11 @@ class ServiceForm
         $connector = $data['connector'] ?? null;
         // Stored values only count for the same connector (a key of another connector is no Emby key).
         $same = $record !== null && $record->connector === $connector;
+
+        // The default is not stored, so services keep their config as before.
+        if (($config['service_username'] ?? null) === Service::USERNAME_NONE) {
+            unset($config['service_username']);
+        }
 
         if ($connector === EmbyConnector::KEY) {
             $config['api_key'] = $apiKey !== '' ? $apiKey : ($same ? $record->connectorSetting('api_key') : null);

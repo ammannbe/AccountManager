@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property AccountStatus $status
  * @property bool $is_admin
  * @property string|null $external_id
+ * @property string|null $external_username
  * @property array<string, mixed>|null $connector_data
  */
 #[ObservedBy(ServiceAccountObserver::class)]
@@ -102,6 +103,20 @@ class ServiceAccount extends Model
     public function connectorRuns(): HasMany
     {
         return $this->hasMany(ConnectorRun::class);
+    }
+
+    /**
+     * The user name in the service for the portal and the panel: the entered or connector-found
+     * external_username first, otherwise the person's username for services that use it
+     * (Service::usesAccountUsername()). Computed, never stored.
+     */
+    public function serviceUsername(): ?string
+    {
+        if (filled($this->external_username)) {
+            return $this->external_username;
+        }
+
+        return $this->service->usesAccountUsername() && filled($this->user->username) ? $this->user->username : null;
     }
 
     /**
