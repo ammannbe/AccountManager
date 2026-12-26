@@ -6,6 +6,7 @@ use App\Auth\OidcLogin;
 use App\Auth\OidcLoginException;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\RegistrationController;
+use App\Http\Middleware\EnsureRecentLogin;
 use Filament\Facades\Filament;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -65,6 +66,8 @@ class OidcController extends Controller
         // Remembered like Shoppinglist and Chorelist, otherwise the session ends after SESSION_LIFETIME idle minutes.
         Auth::login($user, remember: true);
         $request->session()->regenerate();
+        // For pages that need a recent login (EnsureRecentLogin); a remembered session has none.
+        $request->session()->put(EnsureRecentLogin::SESSION_KEY, now()->getTimestamp());
 
         // Users without panel access would only see a 403 there.
         if (! $user->canAccessPanel(Filament::getPanel('admin'))

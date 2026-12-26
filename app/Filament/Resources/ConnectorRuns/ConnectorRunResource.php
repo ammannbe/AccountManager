@@ -18,7 +18,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Log of the connector calls to external services (Wizarr, manual steps), with «Retry».
+ * Log of the connector calls to external services (Emby, manual steps), with «Retry».
  */
 class ConnectorRunResource extends Resource
 {

@@ -17,7 +17,7 @@ class ConnectorRegistry
      */
     private array $connectors = [
         self::DEFAULT => OidcGroupConnector::class,
-        'wizarr' => WizarrConnector::class,
+        EmbyConnector::KEY => EmbyConnector::class,
         'manual' => ManualConnector::class,
     ];
 
@@ -41,7 +41,7 @@ class ConnectorRegistry
     {
         $labels = [
             self::DEFAULT => __('Group in the identity provider only'),
-            'wizarr' => __('Wizarr (Emby, Jellyfin, Plex …)'),
+            EmbyConnector::KEY => __('Emby (directly through the Emby API)'),
             'manual' => __('By hand (admins get a mail)'),
         ];
 
@@ -54,6 +54,15 @@ class ConnectorRegistry
     public function isPassive(string $key): bool
     {
         return $key === self::DEFAULT;
+    }
+
+    /**
+     * The connector lists the users of the service itself (e.g. Emby), so its rows in
+     * «Users per service» are not app users.
+     */
+    public function listsServiceUsers(string $key): bool
+    {
+        return $this->has($key) && is_subclass_of($this->connectors[$key], ListsServiceUsers::class);
     }
 
     public function connector(string $key): ServiceConnector

@@ -106,7 +106,7 @@ class Service extends Model
     }
 
     /**
-     * One value of the connector config (e.g. base_url of Wizarr).
+     * One value of the connector config (e.g. base_url of Emby).
      */
     public function connectorSetting(string $key, mixed $default = null): mixed
     {

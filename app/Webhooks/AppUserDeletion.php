@@ -46,6 +46,11 @@ class AppUserDeletion
 
         $service = $serviceUser->service;
 
+        // Listed by a connector (e.g. an Emby user): not an app user, deleted through the access.
+        if ($serviceUser->listedByConnector()) {
+            return new AppUserDeletionResult(AppUserDeletionOutcome::Failed, message: __(':service users are not app users: remove the access of the person to delete them.', ['service' => $service->name]));
+        }
+
         if (! $service->receivesWebhooks()) {
             return new AppUserDeletionResult(AppUserDeletionOutcome::Failed, message: __('The service :service has no webhook URL or secret, so the app cannot be asked.', ['service' => $service->name]));
         }

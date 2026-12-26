@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Accounts\PersonRegister;
+use App\Connectors\ConnectorRegistry;
 use App\Enums\LinkSource;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -75,6 +76,15 @@ class ServiceUser extends Model
     public function label(): string
     {
         return $this->email ?: ($this->name ?: $this->external_id);
+    }
+
+    /**
+     * Listed by the connector of the service (e.g. Emby users) instead of reported by an app: such
+     * rows are never deleted with app_user.deleted, only through the person's access.
+     */
+    public function listedByConnector(): bool
+    {
+        return app(ConnectorRegistry::class)->listsServiceUsers($this->service->connector);
     }
 
     /**

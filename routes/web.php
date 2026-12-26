@@ -12,7 +12,9 @@ use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\QuittoInvoiceController;
 use App\Http\Controllers\RegistrationController;
 use App\Http\Controllers\ServiceEntryController;
+use App\Http\Controllers\ServicePasswordController;
 use App\Http\Middleware\EnsureBillingAvailable;
+use App\Http\Middleware\EnsureRecentLogin;
 use Illuminate\Support\Facades\Route;
 
 Route::get('login', [OidcController::class, 'login'])->middleware('guest')->name('login');
@@ -52,6 +54,11 @@ Route::middleware('auth')->group(function () {
     Route::post('services/{service}/access', [PortalController::class, 'claim'])->name('services.claim');
     // Entry of the apps' "Log in with …" buttons (AUTH_OIDC_ENTRY_URL): claims access and syncs the groups first.
     Route::get('services/{service}/open', ServiceEntryController::class)->middleware('throttle:30,1')->name('services.open');
+    // Password of a service with its own login (e.g. Emby): only after a recent login, throttled.
+    Route::middleware(EnsureRecentLogin::class)->group(function () {
+        Route::get('services/{service}/password', [ServicePasswordController::class, 'edit'])->middleware('throttle:30,1')->name('services.password');
+        Route::put('services/{service}/password', [ServicePasswordController::class, 'update'])->middleware('throttle:5,1')->name('services.password.update');
+    });
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile');
     Route::put('profile', [ProfileController::class, 'update'])->middleware('throttle:10,1')->name('profile.update');
 

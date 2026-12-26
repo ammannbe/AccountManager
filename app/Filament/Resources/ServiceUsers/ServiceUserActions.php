@@ -235,7 +235,7 @@ class ServiceUserActions
             ->icon(Heroicon::OutlinedTrash)
             ->color('danger')
             ->authorize(fn (ServiceUser $record): bool => self::mayDeleteInApp($record))
-            ->visible(fn (ServiceUser $record): bool => $record->oidc_sub === null)
+            ->visible(fn (ServiceUser $record): bool => $record->oidc_sub === null && ! $record->listedByConnector())
             ->modalHeading(fn (ServiceUser $record): string => __('Delete local app user in :service?', ['service' => $record->service->name]))
             ->modalDescription(fn (ServiceUser $record): string => self::deletionDescription([$record]))
             ->modalSubmitActionLabel(__('Delete in the app'))
@@ -279,7 +279,7 @@ class ServiceUserActions
                 $lines = [];
 
                 foreach ($records as $record) {
-                    if ($record->oidc_sub !== null || ! self::mayDeleteInApp($record)) {
+                    if ($record->oidc_sub !== null || $record->listedByConnector() || ! self::mayDeleteInApp($record)) {
                         $counts['skipped']++;
 
                         continue;
@@ -301,7 +301,7 @@ class ServiceUserActions
                 $body = array_slice($lines, 0, 10);
 
                 if ($counts['skipped'] > 0) {
-                    $body[] = (string) __(':count skipped: linked with the identity provider (delete them through the person) or belonging to a person you do not manage.', ['count' => $counts['skipped']]);
+                    $body[] = (string) __(':count skipped: linked with the identity provider or listed by a connector (delete them through the person) or belonging to a person you do not manage.', ['count' => $counts['skipped']]);
                 }
 
                 Notification::make()
@@ -334,7 +334,8 @@ class ServiceUserActions
      */
     public static function mayDeleteInApp(ServiceUser $record): bool
     {
-        if (! Gate::allows(Permissions::DELETE_PERSONS) || $record->oidc_sub !== null) {
+        // Users a connector lists (e.g. Emby) go through the person's access, not app_user.deleted.
+        if (! Gate::allows(Permissions::DELETE_PERSONS) || $record->oidc_sub !== null || $record->listedByConnector()) {
             return false;
         }
 
