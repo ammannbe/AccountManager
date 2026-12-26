@@ -4,11 +4,10 @@ namespace App\Jobs;
 
 use App\Enums\WebhookStatus;
 use App\Models\WebhookDelivery;
-use App\Webhooks\WebhookSignature;
+use App\Webhooks\WebhookRequest;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -59,21 +58,9 @@ class DeliverWebhook implements ShouldQueue
         }
 
         $delivery->increment('attempts');
-        $timestamp = time();
 
         try {
-            $response = Http::timeout(10)
-                ->connectTimeout(5)
-                ->withoutRedirecting()
-                ->withUserAgent('AccountManager-Webhooks')
-                ->withHeaders([
-                    WebhookSignature::EVENT_HEADER => $delivery->event,
-                    WebhookSignature::EVENT_ID_HEADER => $delivery->event_id,
-                    WebhookSignature::TIMESTAMP_HEADER => (string) $timestamp,
-                    WebhookSignature::SIGNATURE_HEADER => WebhookSignature::sign((string) $service->secret, $timestamp, $delivery->payload),
-                ])
-                ->withBody($delivery->payload, 'application/json')
-                ->post((string) $service->webhook_url);
+            $response = WebhookRequest::post($service, $delivery->event, $delivery->event_id, $delivery->payload);
         } catch (ConnectionException $exception) {
             $delivery->update(['response_status' => null, 'last_error' => Str::limit($exception->getMessage(), 1000)]);
 

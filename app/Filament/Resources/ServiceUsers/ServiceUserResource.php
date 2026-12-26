@@ -23,7 +23,8 @@ use Illuminate\Database\Eloquent\Model;
 /**
  * List of the users the apps report (docs/SERVICE-USERS-API.md), to see who still uses a local account
  * and who is linked to the identity provider. The rows themselves are read-only; the person register
- * actions (ServiceUserActions) import them as persons, assign or detach them.
+ * actions (ServiceUserActions) import them as persons, assign or detach them, and local app users
+ * (not linked) can be deleted in their app (app_user.deleted).
  */
 class ServiceUserResource extends Resource
 {
@@ -144,6 +145,7 @@ class ServiceUserResource extends Resource
                     ServiceUserActions::import(),
                     ServiceUserActions::assign(),
                     ServiceUserActions::unlink(),
+                    ServiceUserActions::deleteInApp(),
                 ]),
             ])
             ->toolbarActions([
@@ -151,6 +153,7 @@ class ServiceUserResource extends Resource
                     ServiceUserActions::bulkImport(),
                     ServiceUserActions::bulkAssign(),
                     ServiceUserActions::bulkUnlink(),
+                    ServiceUserActions::bulkDeleteInApp(),
                 ]),
             ]);
     }
