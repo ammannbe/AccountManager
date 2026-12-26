@@ -98,6 +98,8 @@ Die gespeicherte Zuordnung ist nicht Teil des User-Objekts: `PUT` und `POST` ers
 
 Wird ein Dienst im Konto gelöscht, werden seine gemeldeten User mitgelöscht.
 
+**Lokale User im Konto löschen:** Für gemeldete User ohne `oidc_sub` gibt es in «Benutzer pro Dienst» «Lokalen App-User löschen» (Admins und Moderatoren der Stufe 3). Das Konto ruft dann die App synchron mit `app_user.deleted` auf (`ENTITLEMENTS-API.md` 5.3, mit `external_id` = `id` aus Abschnitt 2). Bei `deleted` oder `not_found` entfernt es den Eintrag sofort; der nächste vollständige Abgleich bringt ihn nicht zurück, weil die App den User gelöscht hat und ihn nicht mehr meldet. Bei Ablehnung oder Fehler bleibt der Eintrag. Verknüpfte User (mit `oidc_sub`) löscht das Konto nur über die Person (`user.deleted`).
+
 ## 5. Verhalten der App
 
 - Einzelmeldungen (`POST`, `DELETE`) über die Queue mit 3 Versuchen und wachsenden Abständen; Fehler dürfen Login, Registrierung und Profil nie stören.

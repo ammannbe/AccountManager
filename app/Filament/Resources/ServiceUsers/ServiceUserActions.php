@@ -8,10 +8,15 @@ use App\Accounts\PersonLinkConflict;
 use App\Accounts\PersonRegister;
 use App\Accounts\PersonRegisterCsv;
 use App\Auth\Permissions;
+use App\Enums\AppUserDeletionOutcome;
 use App\Enums\LinkSource;
+use App\Enums\SharedContentOnDeletion;
 use App\Filament\Resources\ServiceUsers\Pages\ListServiceUsers;
+use App\Filament\Resources\Users\DeleteUserAction;
 use App\Models\ServiceUser;
 use App\Models\User;
+use App\Webhooks\AppUserDeletion;
+use App\Webhooks\AppUserDeletionResult;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Forms\Components\FileUpload;
@@ -32,10 +37,14 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * Actions of the person register (App\Accounts\PersonRegister) for admins and moderators from level 2
  * (Permissions::MANAGE_PERSONS, checked again in every handler): import reported users as persons,
  * assign them by hand, detach them, and the CSV review. Moderators only move links of persons they
- * manage (never admins, themselves or moderators of the same or a higher level).
+ * manage (never admins, themselves or moderators of the same or a higher level). Admins and moderators
+ * of level 3 (Permissions::DELETE_PERSONS) also delete local app users in their app (deleteInApp).
  */
 class ServiceUserActions
 {
+    /** Most local app users deleted in one bulk run (each app call is synchronous). */
+    public const MAX_APP_DELETIONS = 25;
+
     /**
      * Label of the link column: manual, automatic (stored by the import), computed or detached.
      */
@@ -212,6 +221,162 @@ class ServiceUserActions
                     ->send();
             })
             ->deselectRecordsAfterCompletion();
+    }
+
+    /**
+     * Deletes a local app user (no `oidc_sub`) in its app through app_user.deleted (admins and
+     * moderators of level 3, only users whose person, if any, they manage). Linked users go through
+     * the person (user.deleted).
+     */
+    public static function deleteInApp(): Action
+    {
+        return Action::make('deleteInApp')
+            ->label(__('Delete local app user'))
+            ->icon(Heroicon::OutlinedTrash)
+            ->color('danger')
+            ->authorize(fn (ServiceUser $record): bool => self::mayDeleteInApp($record))
+            ->visible(fn (ServiceUser $record): bool => $record->oidc_sub === null)
+            ->modalHeading(fn (ServiceUser $record): string => __('Delete local app user in :service?', ['service' => $record->service->name]))
+            ->modalDescription(fn (ServiceUser $record): string => self::deletionDescription([$record]))
+            ->modalSubmitActionLabel(__('Delete in the app'))
+            ->schema([DeleteUserAction::sharedContentRadio()])
+            ->action(function (ServiceUser $record, array $data, Action $action): void {
+                $result = self::deleteLocalUser($record, DeleteUserAction::choice($data));
+                self::notifyDeletion($record, $result);
+
+                if (! $result->done()) {
+                    $action->halt();
+                }
+            });
+    }
+
+    public static function bulkDeleteInApp(): BulkAction
+    {
+        return BulkAction::make('deleteInApp')
+            ->label(__('Delete local app user'))
+            ->icon(Heroicon::OutlinedTrash)
+            ->color('danger')
+            ->authorize(fn (): bool => Gate::allows(Permissions::DELETE_PERSONS))
+            ->modalHeading(__('Delete local app users?'))
+            ->modalDescription(fn (Collection $records): string => self::deletionDescription(self::serviceUsers($records)))
+            ->modalSubmitActionLabel(__('Delete in the apps'))
+            ->schema([DeleteUserAction::sharedContentRadio()])
+            ->action(function (Collection $records, array $data, BulkAction $action): void {
+                Permissions::authorize(Permissions::DELETE_PERSONS);
+                $records = self::serviceUsers($records);
+
+                if (count($records) > self::MAX_APP_DELETIONS) {
+                    Notification::make()
+                        ->title(__('At most :max at once', ['max' => self::MAX_APP_DELETIONS]))
+                        ->body(__('Each app is asked one by one and waits for the answer. Select at most :max users.', ['max' => self::MAX_APP_DELETIONS]))
+                        ->danger()
+                        ->send();
+                    $action->halt();
+                }
+
+                $choice = DeleteUserAction::choice($data);
+                $counts = ['deleted' => 0, 'refused' => 0, 'failed' => 0, 'skipped' => 0];
+                $lines = [];
+
+                foreach ($records as $record) {
+                    if ($record->oidc_sub !== null || ! self::mayDeleteInApp($record)) {
+                        $counts['skipped']++;
+
+                        continue;
+                    }
+
+                    $result = app(AppUserDeletion::class)->delete($record, $choice);
+                    $key = match ($result->outcome) {
+                        AppUserDeletionOutcome::Deleted, AppUserDeletionOutcome::NotFound => 'deleted',
+                        AppUserDeletionOutcome::Refused => 'refused',
+                        AppUserDeletionOutcome::Failed => 'failed',
+                    };
+                    $counts[$key]++;
+
+                    if (! $result->done()) {
+                        $lines[] = "{$record->service->name}, {$record->label()}: {$result->message}";
+                    }
+                }
+
+                $body = array_slice($lines, 0, 10);
+
+                if ($counts['skipped'] > 0) {
+                    $body[] = (string) __(':count skipped: linked with the identity provider (delete them through the person) or belonging to a person you do not manage.', ['count' => $counts['skipped']]);
+                }
+
+                Notification::make()
+                    ->title(__(':deleted deleted, :refused refused, :failed failed.', $counts))
+                    ->body(new HtmlString(implode('<br>', array_map(e(...), $body))))
+                    ->status($counts['failed'] > 0 ? 'danger' : ($counts['refused'] + $counts['skipped'] > 0 ? 'warning' : 'success'))
+                    ->when($counts['failed'] + $counts['refused'] > 0, fn (Notification $notification) => $notification->persistent())
+                    ->send();
+            })
+            ->deselectRecordsAfterCompletion();
+    }
+
+    /**
+     * The server-side check and the call (also for crafted requests): 403 without delete-persons,
+     * for a linked user or for a person the actor does not manage.
+     */
+    public static function deleteLocalUser(ServiceUser $record, ?SharedContentOnDeletion $sharedContent): AppUserDeletionResult
+    {
+        Permissions::authorize(Permissions::DELETE_PERSONS);
+
+        if (! self::mayDeleteInApp($record)) {
+            throw new AuthorizationException(__('You may not delete this app user.'));
+        }
+
+        return app(AppUserDeletion::class)->delete($record, $sharedContent);
+    }
+
+    /**
+     * Delete permission, the user is local (not linked) and its person (if any) is managed by the actor.
+     */
+    public static function mayDeleteInApp(ServiceUser $record): bool
+    {
+        if (! Gate::allows(Permissions::DELETE_PERSONS) || $record->oidc_sub !== null) {
+            return false;
+        }
+
+        $person = app(PersonRegister::class)->person($record);
+
+        return $person === null || Permissions::canManage(Permissions::actor(), $person);
+    }
+
+    /**
+     * @param  list<ServiceUser>  $records
+     */
+    private static function deletionDescription(array $records): string
+    {
+        $names = array_map(fn (ServiceUser $record): string => $record->service->name.': '.self::displayName($record), array_slice($records, 0, 5));
+        $more = count($records) > 5 ? ' '.__('and :count more', ['count' => count($records) - 5]) : '';
+        $withoutWebhook = array_unique(array_map(
+            fn (ServiceUser $record): string => $record->service->name,
+            array_filter($records, fn (ServiceUser $record): bool => ! $record->service->receivesWebhooks()),
+        ));
+
+        $text = __('The app deletes its local account (:users) with the private contents. This cannot be undone. The person in the account manager stays.', ['users' => implode('; ', $names).$more]);
+
+        return $withoutWebhook === []
+            ? $text
+            : $text.' '.__('Without webhook URL or secret (cannot be asked): :services.', ['services' => implode(', ', $withoutWebhook)]);
+    }
+
+    private static function displayName(ServiceUser $record): string
+    {
+        return $record->name !== null && $record->email !== null ? "{$record->name} ({$record->email})" : $record->label();
+    }
+
+    private static function notifyDeletion(ServiceUser $record, AppUserDeletionResult $result): void
+    {
+        $service = $record->service->name;
+
+        match ($result->outcome) {
+            AppUserDeletionOutcome::Deleted => Notification::make()->title(__('Deleted in :service.', ['service' => $service]))->success()->send(),
+            AppUserDeletionOutcome::NotFound => Notification::make()->title(__(':service no longer knew the user; the entry is removed.', ['service' => $service]))->success()->send(),
+            AppUserDeletionOutcome::Refused => Notification::make()->title(__(':service refused the deletion', ['service' => $service]))->body($result->message)->warning()->persistent()->send(),
+            AppUserDeletionOutcome::Failed => Notification::make()->title(__('Not deleted in :service', ['service' => $service]))->body($result->message.' '.__('Nothing was removed; you can try again later.'))->danger()->persistent()->send(),
+        };
     }
 
     /**

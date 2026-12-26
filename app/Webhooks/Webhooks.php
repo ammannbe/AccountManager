@@ -26,13 +26,7 @@ class Webhooks
             return;
         }
 
-        $eventId = (string) Str::uuid();
-        $payload = json_encode([
-            'event_id' => $eventId,
-            'type' => $type,
-            'occurred_at' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
-            'data' => $data,
-        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+        [$eventId, $payload] = self::payload($type, $data);
 
         foreach ($services as $service) {
             $delivery = WebhookDelivery::query()->create([
@@ -44,5 +38,23 @@ class Webhooks
 
             DeliverWebhook::dispatch($delivery);
         }
+    }
+
+    /**
+     * A new event id and the JSON body of the common format (docs/HOUSEHOLDS-API.md, section 4).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{string, string}
+     */
+    public static function payload(string $type, array $data): array
+    {
+        $eventId = (string) Str::uuid();
+
+        return [$eventId, json_encode([
+            'event_id' => $eventId,
+            'type' => $type,
+            'occurred_at' => now()->utc()->format('Y-m-d\TH:i:s.v\Z'),
+            'data' => $data,
+        ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)];
     }
 }

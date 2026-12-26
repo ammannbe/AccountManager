@@ -23,24 +23,31 @@ class DeleteUserAction
     {
         return DeleteAction::make()
             ->modalDescription(fn (User $record): string => self::description($record))
-            ->schema([
-                Radio::make('shared_content')
-                    ->label(__('Shared contents in the apps'))
-                    ->options([
-                        SharedContentOnDeletion::Transfer->value => SharedContentOnDeletion::Transfer->getLabel(),
-                        SharedContentOnDeletion::Delete->value => SharedContentOnDeletion::Delete->getLabel(),
-                        self::APP_DEFAULT => __('App default'),
-                    ])
-                    ->descriptions([
-                        SharedContentOnDeletion::Transfer->value => SharedContentOnDeletion::Transfer->getDescription(),
-                        SharedContentOnDeletion::Delete->value => SharedContentOnDeletion::Delete->getDescription(),
-                        self::APP_DEFAULT => __('Each app follows its own setting.'),
-                    ])
-                    ->default(self::APP_DEFAULT)
-                    ->required()
-                    ->helperText(__('Private contents (only the user\'s, shared with nobody) are always deleted. Shared contents are e.g. cookbooks or lists shared with a household or other users.')),
-            ])
+            ->schema([self::sharedContentRadio()])
             ->using(fn (User $record, array $data): ?bool => $record->deleteWithSharedContent(self::choice($data)));
+    }
+
+    /**
+     * The radio «Shared contents in the apps» (hand over, delete, app default), also used to delete
+     * local app users (ServiceUserActions).
+     */
+    public static function sharedContentRadio(): Radio
+    {
+        return Radio::make('shared_content')
+            ->label(__('Shared contents in the apps'))
+            ->options([
+                SharedContentOnDeletion::Transfer->value => SharedContentOnDeletion::Transfer->getLabel(),
+                SharedContentOnDeletion::Delete->value => SharedContentOnDeletion::Delete->getLabel(),
+                self::APP_DEFAULT => __('App default'),
+            ])
+            ->descriptions([
+                SharedContentOnDeletion::Transfer->value => SharedContentOnDeletion::Transfer->getDescription(),
+                SharedContentOnDeletion::Delete->value => SharedContentOnDeletion::Delete->getDescription(),
+                self::APP_DEFAULT => __('Each app follows its own setting.'),
+            ])
+            ->default(self::APP_DEFAULT)
+            ->required()
+            ->helperText(__('Private contents (only the user\'s, shared with nobody) are always deleted. Shared contents are e.g. cookbooks or lists shared with a household or other users.'));
     }
 
     /**
