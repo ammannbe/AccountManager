@@ -223,7 +223,7 @@ class EmbyClient
      * @param  array<string, mixed>  $data
      * @return ($allowMissing is true ? Response|null : Response)
      */
-    private function send(string $method, string $path, array $data = [], bool $allowMissing = false, bool $sensitive = false): ?Response
+    private function send(string $method, string $path, #[SensitiveParameter] array $data = [], bool $allowMissing = false, bool $sensitive = false): ?Response
     {
         try {
             $response = $this->request()->{$method}($path, $data);

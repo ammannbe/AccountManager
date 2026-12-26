@@ -3,15 +3,19 @@
 namespace App\Filament\Resources\Users\RelationManagers;
 
 use App\Accounts\Access;
+use App\Audit\Audit;
 use App\Auth\Permissions;
 use App\Connectors\ConnectorRegistry;
 use App\Connectors\Connectors;
 use App\Connectors\EmbyConnector;
+use App\Connectors\SetsExternalPassword;
 use App\Enums\AccountStatus;
+use App\Enums\AuditAction;
 use App\Models\ConnectorRun;
 use App\Models\Service;
 use App\Models\ServiceAccount;
 use App\Models\User;
+use App\Notifications\ServicePasswordHint;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
@@ -163,6 +167,26 @@ class ServiceAccountsRelationManager extends RelationManager
                         app(Connectors::class)->resync($record);
                         Notification::make()->title(__('Queued.'))->success()->send();
                     }),
+                Action::make('passwordHint')
+                    ->authorize(fn (): bool => Permissions::canManage(Permissions::actor(), $this->owner()))
+                    ->label(__('Password hint'))
+                    ->icon(Heroicon::OutlinedKey)
+                    ->color('gray')
+                    ->requiresConfirmation()
+                    ->modalDescription(fn (ServiceAccount $record): string => __('Mails the person how to set a new password for :service in the portal. No password is sent or reset.', ['service' => $record->service->name]))
+                    // Only persons who can log in to the portal (the others get «Set initial password»).
+                    ->visible(fn (ServiceAccount $record): bool => $this->ownerHasEmail() && ! $this->ownerWithoutLogin() && self::setsPassword($record))
+                    ->action(function (ServiceAccount $record): void {
+                        $owner = $this->owner();
+
+                        if (! Permissions::canManage(Permissions::actor(), $owner) || ! self::setsPassword($record) || ! $owner?->hasEmail() || $this->ownerWithoutLogin()) {
+                            throw new AuthorizationException(__('You may not send this hint.'));
+                        }
+
+                        $owner->notify(new ServicePasswordHint($record));
+                        app(Audit::class)->recordByStaff(AuditAction::ConnectorPasswordHint, $record, ['service' => $record->service->key, 'person_id' => $record->user_id]);
+                        Notification::make()->title(__('Hint sent.'))->success()->send();
+                    }),
                 Action::make('connectorLog')
                     ->authorize(fn (): bool => Permissions::isAdmin())
                     ->before(fn () => Permissions::authorize(Permissions::ADMINISTER))
@@ -253,6 +277,32 @@ class ServiceAccountsRelationManager extends RelationManager
     private static function hasConnector(ServiceAccount $account): bool
     {
         return ! app(ConnectorRegistry::class)->isPassive($account->service->connector);
+    }
+
+    /**
+     * A person without a login (no identity at the provider): cannot use the portal.
+     */
+    private function ownerWithoutLogin(): bool
+    {
+        $owner = $this->owner();
+
+        return $owner !== null && blank($owner->oidc_sub);
+    }
+
+    /**
+     * The person can set the password of this access in the portal (e.g. Emby).
+     */
+    private static function setsPassword(ServiceAccount $account): bool
+    {
+        $registry = app(ConnectorRegistry::class);
+
+        if (! $registry->has($account->service->connector)) {
+            return false;
+        }
+
+        $connector = $registry->for($account->service);
+
+        return $connector instanceof SetsExternalPassword && $connector->canSetPassword($account);
     }
 
     private static function admin(): ?User

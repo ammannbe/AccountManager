@@ -38,6 +38,8 @@ enum AuditAction: string implements HasColor, HasLabel
     case ConnectorUserResumed = 'connector.user_resumed';
     case ConnectorUserDeleted = 'connector.user_deleted';
     case ConnectorTemplateCaptured = 'connector.template_captured';
+    case ConnectorPasswordSet = 'connector.password_set';
+    case ConnectorPasswordHint = 'connector.password_hint';
 
     public function getLabel(): string
     {
@@ -70,6 +72,8 @@ enum AuditAction: string implements HasColor, HasLabel
             self::ConnectorUserResumed => __('Account enabled in the service'),
             self::ConnectorUserDeleted => __('Account deleted in the service'),
             self::ConnectorTemplateCaptured => __('Template captured'),
+            self::ConnectorPasswordSet => __('Password set in the service'),
+            self::ConnectorPasswordHint => __('Password hint sent'),
         };
     }
 

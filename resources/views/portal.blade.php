@@ -51,6 +51,9 @@
                         @if ($service->openUrl() && ! $external?->url)
                             <x-button :href="$service->openUrl()" secondary>{{ __('Open :service', ['service' => $service->name]) }}</x-button>
                         @endif
+                        @if ($passwords->contains($service->id))
+                            <div class="mt-2"><x-button :href="route('services.password', $service)" secondary>{{ __('Set password for :service', ['service' => $service->name]) }}</x-button></div>
+                        @endif
                         @if ($account->external_username)
                             <p class="mt-2 text-sm text-stone-600">{{ __('Username: :name', ['name' => $account->external_username]) }}</p>
                         @endif

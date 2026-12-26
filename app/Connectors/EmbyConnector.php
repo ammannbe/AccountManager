@@ -6,6 +6,7 @@ use App\Audit\Audit;
 use App\Connectors\Emby\EmbyClient;
 use App\Connectors\Emby\EmbyTemplate;
 use App\Connectors\Emby\EmbyUserSync;
+use App\Enums\AccountStatus;
 use App\Enums\AuditAction;
 use App\Enums\ConnectorAction;
 use App\Models\Service;
@@ -14,6 +15,7 @@ use App\Models\User;
 use App\Notifications\ManualSetupNeeded;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use SensitiveParameter;
 use Throwable;
 
 /**
@@ -37,7 +39,7 @@ use Throwable;
  * matched_id (the external_id the connector resolved itself), pending_id / creating (a user being
  * created, for retries), manual_suspend.
  */
-class EmbyConnector implements ChecksExternalState, ListsServiceUsers, ServiceConnector
+class EmbyConnector implements ChecksExternalState, ListsServiceUsers, ServiceConnector, SetsExternalPassword
 {
     public const KEY = 'emby';
 
@@ -265,6 +267,34 @@ class EmbyConnector implements ChecksExternalState, ListsServiceUsers, ServiceCo
                 ? __('Emby user :name (ID :id)', ['name' => $this->name($account), 'id' => $account->external_id])
                 : __('Linked with Emby user :name (ID :id)', ['name' => $this->name($account), 'id' => $account->external_id]),
         );
+    }
+
+    /**
+     * The person sets the password of an Emby user the connector set up (created or linked) while
+     * the access is active and the user is not disabled.
+     */
+    public function canSetPassword(ServiceAccount $account): bool
+    {
+        $data = $account->connector_data ?? [];
+
+        return $account->status === AccountStatus::Active
+            && $account->external_id !== null
+            && ($data['source'] ?? null) === self::KEY
+            && (string) ($data['matched_id'] ?? '') === $account->external_id
+            && ($data['state'] ?? null) === self::ACTIVE
+            && ! ($data['manual_suspend'] ?? false);
+    }
+
+    /**
+     * Sets the password in Emby right away (from the portal; never stored, queued or logged).
+     */
+    public function setPassword(ServiceAccount $account, #[SensitiveParameter] string $password): void
+    {
+        if (! $this->canSetPassword($account)) {
+            throw ConnectorException::permanent('The Emby user of this access cannot get a password now.');
+        }
+
+        self::client($account->service)->setPassword((string) $account->external_id, $password);
     }
 
     /**
