@@ -6,6 +6,7 @@ use App\Accounts\Access;
 use App\Auth\Permissions;
 use App\Connectors\ConnectorRegistry;
 use App\Connectors\Connectors;
+use App\Connectors\EmbyConnector;
 use App\Enums\AccountStatus;
 use App\Models\ConnectorRun;
 use App\Models\Service;
@@ -25,6 +26,7 @@ use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
@@ -77,7 +79,9 @@ class ServiceAccountsRelationManager extends RelationManager
             TextInput::make('external_id')
                 ->label(__('ID in the service'))
                 ->visible(fn (): bool => Permissions::isAdmin())
-                ->helperText(__('Wizarr user id (number) or Wizarr username; leave empty to send an invitation.'))
+                ->helperText(fn (Get $get): string => Service::query()->find((int) $get('service_id'))?->connector === EmbyConnector::KEY
+                    ? __('Emby user id or Emby username of an existing user to link it (a linked user is never deleted); leave empty to create the Emby user with the username of the person.')
+                    : __('Wizarr user id (number) or Wizarr username; leave empty to send an invitation.'))
                 ->maxLength(255),
             Textarea::make('note')->label(__('Note'))->columnSpanFull(),
         ]);

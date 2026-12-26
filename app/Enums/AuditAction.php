@@ -33,6 +33,11 @@ enum AuditAction: string implements HasColor, HasLabel
     case InvitationRevoked = 'invitation.revoked';
     case InvitationConfirmationResent = 'invitation.confirmation_resent';
     case InvitationRedeemed = 'invitation.redeemed';
+    case ConnectorUserCreated = 'connector.user_created';
+    case ConnectorUserSuspended = 'connector.user_suspended';
+    case ConnectorUserResumed = 'connector.user_resumed';
+    case ConnectorUserDeleted = 'connector.user_deleted';
+    case ConnectorTemplateCaptured = 'connector.template_captured';
 
     public function getLabel(): string
     {
@@ -60,15 +65,20 @@ enum AuditAction: string implements HasColor, HasLabel
             self::InvitationRevoked => __('Invitation revoked'),
             self::InvitationConfirmationResent => __('Invitation: confirmation mail resent'),
             self::InvitationRedeemed => __('Invitation redeemed'),
+            self::ConnectorUserCreated => __('Account created in the service'),
+            self::ConnectorUserSuspended => __('Account disabled in the service'),
+            self::ConnectorUserResumed => __('Account enabled in the service'),
+            self::ConnectorUserDeleted => __('Account deleted in the service'),
+            self::ConnectorTemplateCaptured => __('Template captured'),
         };
     }
 
     public function getColor(): string
     {
         return match ($this) {
-            self::PersonDeleted, self::AppUserDeleted, self::AppUserDeletionFailed, self::InvitationRevoked => 'danger',
-            self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged, self::AppUserDeletionRefused, self::ServiceUserIdentityReplaced => 'warning',
-            self::AccessGranted, self::AccessApproved, self::InvitationRedeemed => 'success',
+            self::PersonDeleted, self::AppUserDeleted, self::AppUserDeletionFailed, self::InvitationRevoked, self::ConnectorUserDeleted => 'danger',
+            self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged, self::AppUserDeletionRefused, self::ServiceUserIdentityReplaced, self::ConnectorUserSuspended => 'warning',
+            self::AccessGranted, self::AccessApproved, self::InvitationRedeemed, self::ConnectorUserCreated, self::ConnectorUserResumed => 'success',
             default => 'gray',
         };
     }

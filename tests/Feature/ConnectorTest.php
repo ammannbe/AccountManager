@@ -73,7 +73,7 @@ class ConnectorTest extends TestCase
         $this->assertInstanceOf(OidcGroupConnector::class, $registry->for($service));
         $this->assertInstanceOf(WizarrConnector::class, $registry->connector('wizarr'));
         $this->assertInstanceOf(ManualConnector::class, $registry->connector('manual'));
-        $this->assertSame(['oidc-group', 'wizarr', 'manual'], array_keys($registry->options()));
+        $this->assertSame(['oidc-group', 'wizarr', 'emby', 'manual'], array_keys($registry->options()));
         $this->assertTrue($registry->isPassive('oidc-group'));
         $this->assertFalse($registry->isPassive('wizarr'));
 

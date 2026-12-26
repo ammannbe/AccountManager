@@ -47,7 +47,7 @@ class ConnectorAdminTest extends TestCase
         Livewire::test(CreateService::class)
             ->fillForm(['name' => 'Emby', 'key' => 'emby', 'type' => ServiceType::External, 'connector' => 'wizarr'])
             ->call('create')
-            ->assertHasFormErrors(['connector_config.base_url' => 'required', 'connector_config.server_id' => 'required', 'wizarr_api_key' => 'required']);
+            ->assertHasFormErrors(['connector_config.base_url' => 'required', 'connector_config.server_id' => 'required', 'connector_api_key' => 'required']);
 
         Livewire::test(CreateService::class)
             ->fillForm([
@@ -59,7 +59,7 @@ class ConnectorAdminTest extends TestCase
                 'connector_config.server_id' => '1',
                 'connector_config.library_ids' => ['2', '3'],
                 'connector_config.expires_in_days' => '7',
-                'wizarr_api_key' => 'first-key',
+                'connector_api_key' => 'first-key',
             ])
             ->call('create')
             ->assertHasNoFormErrors();
@@ -90,7 +90,7 @@ class ConnectorAdminTest extends TestCase
         $this->assertSame('first-key', $emby->connectorSetting('api_key'));
 
         Livewire::test(EditService::class, ['record' => $emby->getRouteKey()])
-            ->fillForm(['wizarr_api_key' => 'second-key'])
+            ->fillForm(['connector_api_key' => 'second-key'])
             ->call('save')
             ->assertHasNoFormErrors();
         $this->assertSame('second-key', $emby->refresh()->connectorSetting('api_key'));
