@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\Schemas;
 
+use App\Accounts\UsernameGenerator;
 use App\Auth\Permissions;
 use App\Billing\BillingAddress;
 use App\Billing\BillingConfig;
@@ -10,13 +11,16 @@ use App\Enums\LoginState;
 use App\Enums\ModeratorLevel;
 use App\Models\User;
 use App\Rules\QrBillText;
+use App\Rules\UsernameRules;
 use Closure;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 
 class UserForm
@@ -26,7 +30,49 @@ class UserForm
         return $schema
             ->columns(2)
             ->components([
-                TextInput::make('name')->label(__('Name'))->required()->maxLength(255),
+                // New persons need first and last name; the display name follows from them (User::saving).
+                TextInput::make('first_name')
+                    ->label(__('First name'))
+                    ->required(fn (string $operation): bool => $operation === 'create')
+                    ->maxLength(100)
+                    ->regex('/^[^\p{Cc}]*$/u')
+                    ->live(onBlur: true)
+                    ->afterStateUpdated(fn (Get $get, Set $set, ?User $record) => self::suggestUsername($get, $set, $record)),
+                TextInput::make('last_name')
+                    ->label(__('Last name'))
+                    ->required(fn (string $operation): bool => $operation === 'create')
+                    ->maxLength(100)
+                    ->regex('/^[^\p{Cc}]*$/u')
+                    ->live(onBlur: true)
+                    ->afterStateUpdated(fn (Get $get, Set $set, ?User $record) => self::suggestUsername($get, $set, $record)),
+                // Existing persons without both parts keep their display name (no names forced on them).
+                TextInput::make('name')
+                    ->label(__('Display name'))
+                    ->visibleOn('edit')
+                    ->required(fn (Get $get): bool => ! self::complete($get))
+                    ->disabled(fn (Get $get): bool => self::complete($get))
+                    ->helperText(fn (Get $get): string => self::complete($get) ? (string) __('From first and last name.') : (string) __('Name incomplete: add first and last name.'))
+                    ->maxLength(255),
+                // Only admins set or change the username; moderators see it (the generated one on create).
+                TextInput::make('username')
+                    ->label(__('Username'))
+                    ->prefixIcon('heroicon-o-at-symbol')
+                    ->disabled(fn (): bool => ! Permissions::isAdmin())
+                    ->dehydrated(fn (): bool => Permissions::isAdmin())
+                    ->required(fn (string $operation): bool => $operation === 'create' && Permissions::isAdmin())
+                    ->maxLength(50)
+                    ->rules(fn (?User $record): array => Permissions::isAdmin() ? [new UsernameRules($record)] : [])
+                    ->dehydrateStateUsing(fn (?string $state): ?string => $state === null || trim($state) === '' ? null : UsernameRules::normalize($state))
+                    ->placeholder(fn (string $operation): string => $operation === 'create' ? (string) __('From first and last name') : (string) __('No username'))
+                    ->helperText(fn (Get $get, string $operation): string => filled($get('username_hint'))
+                        ? (string) $get('username_hint')
+                        : (string) ($operation === 'create'
+                            ? __('Format vorname.nachname, suggested from the names. Used as the login name at the identity provider; the apps never key on it.')
+                            : (Permissions::isAdmin()
+                                ? __('Only admins change it; a person with a login gets it at the identity provider right away.')
+                                : __('Only admins change the username.')))),
+                Hidden::make('username_hint')->dehydrated(false),
+                Hidden::make('username_suggested')->dehydrated(false),
                 // Optional: without an address the person is only listed (no login, no identity, no mail).
                 TextInput::make('email')
                     ->label(__('Email'))
@@ -119,6 +165,37 @@ class UserForm
                             ->state(fn (?User $record): array => $record ? self::entitlements($record) : []),
                     ]),
             ]);
+    }
+
+    private static function complete(Get $get): bool
+    {
+        return filled($get('first_name')) && filled($get('last_name'));
+    }
+
+    /**
+     * Live suggestion from the names: fills the username while it is empty or still the previous
+     * suggestion (an admin's own value stays) and shows whether it is free.
+     */
+    private static function suggestUsername(Get $get, Set $set, ?User $record): void
+    {
+        $first = $get('first_name');
+        $last = $get('last_name');
+
+        if (! filled($first) || ! filled($last)) {
+            return;
+        }
+
+        $suggestion = app(UsernameGenerator::class)->suggest((string) $first, (string) $last, $record);
+        $current = $get('username');
+        $previous = $get('username_suggested');
+
+        // Existing persons keep their username; only empty ones get the suggestion (from admins).
+        if (($record === null || Permissions::isAdmin()) && (blank($current) || ($record === null && $current === $previous))) {
+            $set('username', $suggestion->username);
+            $set('username_suggested', $suggestion->username);
+        }
+
+        $set('username_hint', $suggestion->message);
     }
 
     /**

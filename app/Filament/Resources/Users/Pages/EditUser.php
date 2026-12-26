@@ -2,14 +2,17 @@
 
 namespace App\Filament\Resources\Users\Pages;
 
+use App\Accounts\Usernames;
 use App\Auth\Permissions;
 use App\Billing\BillingAddress;
 use App\Filament\Resources\QuittoInvoices\QuittoActions;
 use App\Filament\Resources\Users\PersonEmailAction;
 use App\Filament\Resources\Users\UserResource;
 use App\Filament\Resources\Users\UserRoles;
+use App\Identity\IdentityProviderException;
 use App\Models\User;
 use Filament\Actions\DeleteAction;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 
@@ -37,7 +40,22 @@ class EditUser extends EditRecord
         Permissions::authorize('update', $record);
 
         /** @var User $record */
-        UserRoles::fill($record, $data)->save();
+        UserRoles::fill($record, $data);
+
+        // Only admins send the username (the field is not dehydrated for moderators, UserRoles and
+        // User::guardUsername() refuse it anyway); the provider gets it first, a refusal changes nothing.
+        if (Permissions::isAdmin() && array_key_exists('username', $data) && ($data['username'] ?? null) !== $record->username) {
+            try {
+                app(Usernames::class)->change($record, $data['username'] === null ? null : (string) $data['username']);
+            } catch (IdentityProviderException|\DomainException $exception) {
+                Notification::make()->danger()->title(__('The username was not changed'))->body($exception->getMessage())->persistent()->send();
+                $this->halt();
+            }
+
+            return $record;
+        }
+
+        $record->save();
 
         return $record;
     }

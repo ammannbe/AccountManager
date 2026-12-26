@@ -24,7 +24,24 @@ class UsersTable
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->withExists(['registrations as has_pending_email' => self::pending(...)]))
             ->defaultSort('name')
             ->columns([
-                TextColumn::make('name')->label(__('Name'))->searchable()->sortable(),
+                TextColumn::make('name')
+                    ->label(__('Name'))
+                    ->searchable(['name', 'first_name', 'last_name'])
+                    ->sortable(),
+                // Existing persons are not forced to get first and last name: only a hint.
+                TextColumn::make('name_hint')
+                    ->label(__('Names'))
+                    ->state(fn (User $record): ?string => $record->hasCompleteName() ? null : (string) __('Name incomplete'))
+                    ->badge()
+                    ->color('warning')
+                    ->toggleable(),
+                TextColumn::make('username')
+                    ->label(__('Username'))
+                    ->searchable()
+                    ->sortable()
+                    ->toggleable()
+                    ->fontFamily('mono')
+                    ->placeholder('–'),
                 TextColumn::make('email')->label(__('Email'))->searchable()->placeholder(__('no email address')),
                 TextColumn::make('serviceAccounts.service.name')->label(__('Services'))->badge(),
                 TextColumn::make('login_state')
@@ -47,6 +64,12 @@ class UsersTable
                 SelectFilter::make('moderator_level')
                     ->label(__('Moderator level'))
                     ->options(ModeratorLevel::class),
+                Filter::make('name_incomplete')
+                    ->label(__('Name incomplete'))
+                    ->query(fn (Builder $query): Builder => $query->where(fn (Builder $names) => $names->whereNull('first_name')->orWhereNull('last_name'))),
+                Filter::make('without_username')
+                    ->label(__('Without username'))
+                    ->query(fn (Builder $query): Builder => $query->whereNull('username')),
                 Filter::make('requested')
                     ->label(__('Open requests'))
                     ->query(fn (Builder $query): Builder => $query->whereHas('serviceAccounts', fn (Builder $accounts) => $accounts->where('status', AccountStatus::Requested))),
