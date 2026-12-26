@@ -64,6 +64,30 @@ class Access
         return $account;
     }
 
+    /**
+     * Access from a redeemed invitation: active right away, the invitation is the approval of its
+     * creator (who was allowed to offer the service). The connectors and the group sync follow through
+     * the observer like any activation. Suspended accounts stay suspended, active ones stay active.
+     *
+     * @throws AccessRefused
+     */
+    public function grantByInvitation(User $user, Service $service): ServiceAccount
+    {
+        $this->ensureAllowed($user, $service);
+
+        $account = ServiceAccount::query()->firstOrNew(['user_id' => $user->id, 'service_id' => $service->id]);
+
+        if ($account->exists && $account->status !== AccountStatus::Requested) {
+            return $account;
+        }
+
+        $account->status = AccountStatus::Active;
+        $account->approved_at ??= now();
+        $account->save();
+
+        return $account;
+    }
+
     public function approve(ServiceAccount $account): void
     {
         $this->ensureAllowed($account->user, $account->service);

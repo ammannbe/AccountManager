@@ -27,6 +27,12 @@ enum AuditAction: string implements HasColor, HasLabel
     case AppUserDeleted = 'app_user.deleted';
     case AppUserDeletionRefused = 'app_user.refused';
     case AppUserDeletionFailed = 'app_user.failed';
+    case InvitationCreated = 'invitation.created';
+    case InvitationLinkRenewed = 'invitation.link_renewed';
+    case InvitationExtended = 'invitation.extended';
+    case InvitationRevoked = 'invitation.revoked';
+    case InvitationConfirmationResent = 'invitation.confirmation_resent';
+    case InvitationRedeemed = 'invitation.redeemed';
 
     public function getLabel(): string
     {
@@ -48,15 +54,21 @@ enum AuditAction: string implements HasColor, HasLabel
             self::AppUserDeleted => __('Local app user deleted'),
             self::AppUserDeletionRefused => __('Local app user: deletion refused'),
             self::AppUserDeletionFailed => __('Local app user: deletion failed'),
+            self::InvitationCreated => __('Invitation created'),
+            self::InvitationLinkRenewed => __('Invitation: new link'),
+            self::InvitationExtended => __('Invitation extended'),
+            self::InvitationRevoked => __('Invitation revoked'),
+            self::InvitationConfirmationResent => __('Invitation: confirmation mail resent'),
+            self::InvitationRedeemed => __('Invitation redeemed'),
         };
     }
 
     public function getColor(): string
     {
         return match ($this) {
-            self::PersonDeleted, self::AppUserDeleted, self::AppUserDeletionFailed => 'danger',
+            self::PersonDeleted, self::AppUserDeleted, self::AppUserDeletionFailed, self::InvitationRevoked => 'danger',
             self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged, self::AppUserDeletionRefused, self::ServiceUserIdentityReplaced => 'warning',
-            self::AccessGranted, self::AccessApproved => 'success',
+            self::AccessGranted, self::AccessApproved, self::InvitationRedeemed => 'success',
             default => 'gray',
         };
     }
