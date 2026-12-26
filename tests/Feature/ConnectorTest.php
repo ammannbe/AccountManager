@@ -9,6 +9,7 @@ use App\Connectors\Connectors;
 use App\Connectors\EmbyConnector;
 use App\Connectors\ManualConnector;
 use App\Connectors\OidcGroupConnector;
+use App\Connectors\VaultwardenConnector;
 use App\Enums\AccountStatus;
 use App\Enums\ConnectorAction;
 use App\Enums\ConnectorRunStatus;
@@ -74,7 +75,8 @@ class ConnectorTest extends TestCase
         $this->assertInstanceOf(EmbyConnector::class, $registry->connector('emby'));
         $this->assertFalse($registry->has('wizarr'));
         $this->assertInstanceOf(ManualConnector::class, $registry->connector('manual'));
-        $this->assertSame(['oidc-group', 'emby', 'manual'], array_keys($registry->options()));
+        $this->assertInstanceOf(VaultwardenConnector::class, $registry->connector('vaultwarden'));
+        $this->assertSame(['oidc-group', 'emby', 'manual', 'vaultwarden'], array_keys($registry->options()));
         $this->assertTrue($registry->isPassive('oidc-group'));
         $this->assertFalse($registry->isPassive('emby'));
 

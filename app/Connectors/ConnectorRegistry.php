@@ -19,6 +19,7 @@ class ConnectorRegistry
         self::DEFAULT => OidcGroupConnector::class,
         EmbyConnector::KEY => EmbyConnector::class,
         'manual' => ManualConnector::class,
+        VaultwardenConnector::KEY => VaultwardenConnector::class,
     ];
 
     /**
@@ -43,6 +44,7 @@ class ConnectorRegistry
             self::DEFAULT => __('Group in the identity provider only'),
             EmbyConnector::KEY => __('Emby (directly through the Emby API)'),
             'manual' => __('By hand (admins get a mail)'),
+            VaultwardenConnector::KEY => __('Vaultwarden (admin API, invitation by email)'),
         ];
 
         return array_combine(array_keys($this->connectors), array_map(fn (string $key): string => $labels[$key] ?? $key, array_keys($this->connectors)));

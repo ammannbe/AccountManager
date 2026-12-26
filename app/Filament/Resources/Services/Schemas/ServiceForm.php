@@ -6,6 +6,7 @@ use App\Connectors\ConnectorRegistry;
 use App\Connectors\Emby\EmbyClient;
 use App\Connectors\Emby\EmbyTemplate;
 use App\Connectors\EmbyConnector;
+use App\Connectors\VaultwardenConnector;
 use App\Enums\ServiceType;
 use App\Filament\Resources\ServiceUsers\ServiceUserResource;
 use App\Models\Service;
@@ -107,8 +108,10 @@ class ServiceForm
                             ->columnSpanFull()
                             ->visible(fn (Get $get): bool => $get('connector') === ConnectorRegistry::DEFAULT),
                         TextInput::make('connector_config.base_url')
-                            ->label(__('Emby URL'))
-                            ->helperText(__('Reachable from the AccountManager, e.g. http://emby:8096 or https://emby.example.com (http or https only; redirects are not followed).'))
+                            ->label(fn (Get $get): string => self::isVaultwarden($get) ? __('Vaultwarden URL') : __('Emby URL'))
+                            ->helperText(fn (Get $get): string => self::isVaultwarden($get)
+                                ? __('Reachable from the AccountManager, e.g. http://vaultwarden:80 or https://vault.example.com (the DOMAIN of Vaultwarden; http or https only; redirects are not followed).')
+                                : __('Reachable from the AccountManager, e.g. http://emby:8096 or https://emby.example.com (http or https only; redirects are not followed).'))
                             ->url()
                             ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
                                 if (is_string($value) && $value !== '' && ! EmbyClient::validBaseUrl($value)) {
@@ -117,22 +120,26 @@ class ServiceForm
                             })
                             ->required()
                             ->maxLength(255)
-                            ->visible(fn (Get $get): bool => $get('connector') === EmbyConnector::KEY),
+                            ->visible(fn (Get $get): bool => self::usesApi($get)),
                         TextInput::make('connector_config.public_url')
-                            ->label(__('Public Emby URL'))
-                            ->helperText(__('Optional: where «Open» in the portal leads if the Emby URL is internal; empty = the URL of the service.'))
+                            ->label(fn (Get $get): string => self::isVaultwarden($get) ? __('Public Vaultwarden URL') : __('Public Emby URL'))
+                            ->helperText(fn (Get $get): string => self::isVaultwarden($get)
+                                ? __('Optional: where «Open» in the portal leads if the Vaultwarden URL is internal; empty = the URL of the service.')
+                                : __('Optional: where «Open» in the portal leads if the Emby URL is internal; empty = the URL of the service.'))
                             ->url()
                             ->maxLength(255)
-                            ->visible(fn (Get $get): bool => $get('connector') === EmbyConnector::KEY),
+                            ->visible(fn (Get $get): bool => self::usesApi($get)),
                         TextInput::make('connector_api_key')
-                            ->label(__('API key'))
-                            ->helperText(fn (?Service $record, Get $get): string => $record !== null && filled($record->connectorSetting('api_key')) && $record->connector === $get('connector')
-                                ? __('Set. Leave empty to keep it.')
-                                : __('Emby dashboard → Advanced → API keys. Stored encrypted, never shown again.'))
+                            ->label(fn (Get $get): string => self::isVaultwarden($get) ? __('Admin token') : __('API key'))
+                            ->helperText(fn (?Service $record, Get $get): string => match (true) {
+                                $record !== null && filled($record->connectorSetting(self::secretKey($get))) && $record->connector === $get('connector') => __('Set. Leave empty to keep it.'),
+                                self::isVaultwarden($get) => __('The plain ADMIN_TOKEN of Vaultwarden (not its Argon2 hash). Stored encrypted, never shown again.'),
+                                default => __('Emby dashboard → Advanced → API keys. Stored encrypted, never shown again.'),
+                            })
                             ->password()
-                            ->required(fn (?Service $record, Get $get): bool => $record === null || blank($record->connectorSetting('api_key')) || $record->connector !== $get('connector'))
+                            ->required(fn (?Service $record, Get $get): bool => $record === null || blank($record->connectorSetting(self::secretKey($get))) || $record->connector !== $get('connector'))
                             ->maxLength(255)
-                            ->visible(fn (Get $get): bool => $get('connector') === EmbyConnector::KEY),
+                            ->visible(fn (Get $get): bool => self::usesApi($get)),
                         TextInput::make('connector_config.template_user')
                             ->label(__('Template user'))
                             ->helperText(__('Name or id of a (disabled) Emby user whose libraries, permissions, parental control and languages new users get, e.g. 0_VORLAGE. Never copied: the admin flag.'))
@@ -153,12 +160,20 @@ class ServiceForm
                             ->state(fn (?Service $record): HtmlString|string => self::snapshotSummary($record))
                             ->columnSpanFull()
                             ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && $get('connector') === EmbyConnector::KEY),
-                        Toggle::make('connector_config.suspend_linked_users')
-                            ->label(__('Also disable linked users'))
-                            ->helperText(__('Users linked by "ID in the service" (or adopted from Wizarr) were not created by the connector and are never deleted. Off: suspending leaves them enabled in Emby and mails the admins to disable them by hand. On: suspending disables them in Emby as well (Emby administrators never).'))
+                        Toggle::make('connector_config.allow_delete')
+                            ->label(__('Allow deleting vaults'))
+                            ->helperText(__('On: admins get «Delete vault in Vaultwarden» on the access of a person (with a confirmation, irrevocable). Off: vaults are never deleted from here. Removing an access never deletes a vault, it only disables the user.'))
                             ->default(false)
                             ->columnSpanFull()
-                            ->visible(fn (Get $get): bool => $get('connector') === EmbyConnector::KEY),
+                            ->visible(fn (Get $get): bool => self::isVaultwarden($get)),
+                        Toggle::make('connector_config.suspend_linked_users')
+                            ->label(__('Also disable linked users'))
+                            ->helperText(fn (Get $get): string => self::isVaultwarden($get)
+                                ? __('Vaultwarden users that existed before (same address) or were linked by "ID in the service" were not invited by the connector. Off: suspending or removing the access leaves them enabled and mails the admins to disable them by hand. On: they are disabled and signed out like invited users. Never deleted.')
+                                : __('Users linked by "ID in the service" (or adopted from Wizarr) were not created by the connector and are never deleted. Off: suspending leaves them enabled in Emby and mails the admins to disable them by hand. On: suspending disables them in Emby as well (Emby administrators never).'))
+                            ->default(false)
+                            ->columnSpanFull()
+                            ->visible(fn (Get $get): bool => self::usesApi($get)),
                         Textarea::make('connector_config.instructions')
                             ->label(__('Instructions for the user'))
                             ->helperText(__('Shown in the portal to users with access, e.g. where and how to log in. No passwords.'))
@@ -187,6 +202,27 @@ class ServiceForm
                             ->url(fn (?Service $record): ?string => $record ? ServiceUserResource::getUrl('index', ['tableFilters' => ['service' => ['value' => $record->id]]]) : null),
                     ]),
             ]);
+    }
+
+    /**
+     * Emby and Vaultwarden share the URL, public URL, key and linked users fields.
+     */
+    private static function usesApi(Get $get): bool
+    {
+        return in_array($get('connector'), [EmbyConnector::KEY, VaultwardenConnector::KEY], true);
+    }
+
+    private static function isVaultwarden(Get $get): bool
+    {
+        return $get('connector') === VaultwardenConnector::KEY;
+    }
+
+    /**
+     * Where the write-only key field is stored: the Emby API key or the Vaultwarden admin token.
+     */
+    private static function secretKey(Get $get): string
+    {
+        return self::isVaultwarden($get) ? 'admin_token' : 'api_key';
     }
 
     /**
@@ -239,14 +275,14 @@ class ServiceForm
      */
     public static function fillConnector(array $data, Service $record): array
     {
-        $data['connector_config'] = Arr::except($record->connector_config ?? [], ['api_key', 'template_snapshot']);
+        $data['connector_config'] = Arr::except($record->connector_config ?? [], ['api_key', 'admin_token', 'template_snapshot']);
         $data['connector_config']['service_username'] ??= Service::USERNAME_NONE;
 
         return $data;
     }
 
     /**
-     * Puts a new API key into the config or keeps the stored one.
+     * Puts a new API key (Emby) or admin token (Vaultwarden) into the config or keeps the stored one.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
@@ -266,6 +302,13 @@ class ServiceForm
 
         if ($connector === EmbyConnector::KEY) {
             $config['api_key'] = $apiKey !== '' ? $apiKey : ($same ? $record->connectorSetting('api_key') : null);
+        }
+
+        // The admin token only through the write-only field (a crafted connector_config.admin_token is ignored).
+        unset($config['admin_token']);
+
+        if ($connector === VaultwardenConnector::KEY) {
+            $config['admin_token'] = $apiKey !== '' ? $apiKey : ($same ? $record->connectorSetting('admin_token') : null);
         }
 
         // The snapshot is only written by «Capture template», never by the form.

@@ -41,6 +41,8 @@ enum AuditAction: string implements HasColor, HasLabel
     case ConnectorPasswordSet = 'connector.password_set';
     case ConnectorPasswordHint = 'connector.password_hint';
     case ConnectorAccountsAdopted = 'connector.accounts_adopted';
+    case ConnectorUserInvited = 'connector.user_invited';
+    case ConnectorUserLinked = 'connector.user_linked';
 
     public function getLabel(): string
     {
@@ -76,6 +78,8 @@ enum AuditAction: string implements HasColor, HasLabel
             self::ConnectorPasswordSet => __('Password set in the service'),
             self::ConnectorPasswordHint => __('Password hint sent'),
             self::ConnectorAccountsAdopted => __('Accounts adopted from Wizarr'),
+            self::ConnectorUserInvited => __('Invited in the service'),
+            self::ConnectorUserLinked => __('Linked with an account in the service'),
         };
     }
 
@@ -84,7 +88,7 @@ enum AuditAction: string implements HasColor, HasLabel
         return match ($this) {
             self::PersonDeleted, self::AppUserDeleted, self::AppUserDeletionFailed, self::InvitationRevoked, self::ConnectorUserDeleted => 'danger',
             self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged, self::AppUserDeletionRefused, self::ServiceUserIdentityReplaced, self::ConnectorUserSuspended => 'warning',
-            self::AccessGranted, self::AccessApproved, self::InvitationRedeemed, self::ConnectorUserCreated, self::ConnectorUserResumed => 'success',
+            self::AccessGranted, self::AccessApproved, self::InvitationRedeemed, self::ConnectorUserCreated, self::ConnectorUserInvited, self::ConnectorUserLinked, self::ConnectorUserResumed => 'success',
             default => 'gray',
         };
     }

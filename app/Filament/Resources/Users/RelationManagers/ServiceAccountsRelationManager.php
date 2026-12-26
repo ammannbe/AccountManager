@@ -10,6 +10,7 @@ use App\Connectors\ConnectorRegistry;
 use App\Connectors\Connectors;
 use App\Connectors\EmbyConnector;
 use App\Connectors\SetsExternalPassword;
+use App\Connectors\VaultwardenConnector;
 use App\Enums\AccountStatus;
 use App\Enums\AuditAction;
 use App\Models\ConnectorRun;
@@ -85,9 +86,11 @@ class ServiceAccountsRelationManager extends RelationManager
             TextInput::make('external_id')
                 ->label(__('ID in the service'))
                 ->visible(fn (): bool => Permissions::isAdmin())
-                ->helperText(fn (Get $get): string => Service::query()->find((int) $get('service_id'))?->connector === EmbyConnector::KEY
-                    ? __('Emby user id or Emby username of an existing user to link it (a linked user is never deleted); leave empty to create the Emby user with the username of the person.')
-                    : __('Optional: id of the account in the service.'))
+                ->helperText(fn (Get $get): string => match (Service::query()->find((int) $get('service_id'))?->connector) {
+                    EmbyConnector::KEY => __('Emby user id or Emby username of an existing user to link it (a linked user is never deleted); leave empty to create the Emby user with the username of the person.'),
+                    VaultwardenConnector::KEY => __('Vaultwarden user id or address of an existing user to link it (a linked user is only disabled with the service setting); leave empty to link the user with the address of the person or to invite it.'),
+                    default => __('Optional: id of the account in the service.'),
+                })
                 ->maxLength(255),
             Textarea::make('note')->label(__('Note'))->columnSpanFull(),
         ]);
@@ -263,6 +266,7 @@ class ServiceAccountsRelationManager extends RelationManager
                     ])
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel(__('Close')),
+                ...VaultwardenAccountActions::all(),
                 EditAction::make(),
                 DeleteAction::make(),
             ]);
