@@ -12,12 +12,14 @@ use Illuminate\Support\Carbon;
  * A user an app reported (docs/SERVICE-USERS-API.md), whether or not they have an account here.
  * Its person (local user): the stored link (`user_id` with `link_source`, set only through
  * App\Accounts\PersonRegister; manual wins, a manual link without user_id means detached),
- * otherwise computed by `oidc_sub` first, then by the email address (case-insensitive).
+ * otherwise computed by `oidc_sub` first, then by the email address (case-insensitive). A new
+ * `oidc_sub` of a known person drops the stored link (PersonRegister::followIdentity()).
  *
  * @property int $id
  * @property int $service_id
- * @property int|null $user_id stored link, never touched by the app syncs
+ * @property int|null $user_id stored link, only dropped by the app syncs when they bring a new identity
  * @property LinkSource|null $link_source
+ * @property Carbon|null $link_replaced_at when an identity replaced the stored link (hint only)
  * @property string $external_id
  * @property string|null $email Null only from connectors that report none (the apps always send one)
  * @property string|null $name
@@ -40,6 +42,7 @@ class ServiceUser extends Model
             'last_login_at' => 'datetime',
             'external_created_at' => 'datetime',
             'synced_at' => 'datetime',
+            'link_replaced_at' => 'datetime',
             'matched_user_id' => 'integer',
             'link_source' => LinkSource::class,
         ];

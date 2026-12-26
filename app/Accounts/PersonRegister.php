@@ -16,11 +16,27 @@ use Illuminate\Support\Str;
  * Precedence for the person of a reported user (ServiceUser::scopeWithMatchedUser()):
  * 1. a stored link (`user_id`, `link_source` auto or manual; manual without user_id = detached by an admin),
  * 2. otherwise computed: the user with the same `oidc_sub`, then the one with the same email address.
- * The app syncs never touch the stored link. Nothing here verifies an address, creates an identity at
- * the provider, creates service accounts or sends mail.
+ * The app syncs keep the stored link, except when they bring a new `oidc_sub` of a known person: the
+ * identity wins and the stored link is dropped (followIdentity()). Nothing here verifies an address,
+ * creates an identity at the provider, creates service accounts or sends mail.
  */
 class PersonRegister
 {
+    /** followIdentity(): nothing to do (no identity or no stored link). */
+    public const IDENTITY_NONE = 'none';
+
+    /** followIdentity(): the identity belongs to the linked person; the link became computed. */
+    public const IDENTITY_SAME = 'same';
+
+    /** followIdentity(): the identity belongs to another person (or the row was detached); it replaced the link. */
+    public const IDENTITY_REPLACED = 'replaced';
+
+    /** followIdentity(): no person has the identity; the stored link stays. */
+    public const IDENTITY_UNKNOWN = 'unknown';
+
+    /** How long the panel shows that the identity replaced a stored link. */
+    public const REPLACED_HINT_DAYS = 30;
+
     /**
      * Users by normalized name, loaded once for the suggestions.
      *
@@ -176,7 +192,7 @@ class PersonRegister
     public function unlink(ServiceUser $serviceUser): void
     {
         $previous = $serviceUser->user_id ?? $this->person($serviceUser)?->getKey();
-        $serviceUser->forceFill(['user_id' => null, 'link_source' => LinkSource::Manual])->save();
+        $serviceUser->forceFill(['user_id' => null, 'link_source' => LinkSource::Manual, 'link_replaced_at' => null])->save();
         app(Audit::class)->record(AuditAction::ServiceUserDetached, $serviceUser, ['service_id' => $serviceUser->service_id, 'previous_person_id' => $previous]);
     }
 
@@ -315,7 +331,55 @@ class PersonRegister
      */
     public function store(ServiceUser $serviceUser, User $user, LinkSource $source): void
     {
-        $serviceUser->forceFill(['user_id' => $user->getKey(), 'link_source' => $source])->save();
+        $serviceUser->forceFill(['user_id' => $user->getKey(), 'link_source' => $source, 'link_replaced_at' => null])->save();
+    }
+
+    /**
+     * Applies the identity rule to a reported user with a stored link (auto, manual or detached): the
+     * apps call it when they report a new `oidc_sub`, service-users:reconcile-links for all rows.
+     * The identity is proof that the app account belongs to its person, so it beats every stored
+     * link, also an admin's «detach»:
+     * - same person as the link: the link is dropped, the computed match (same person) applies;
+     * - another person, or the row was detached: the link is dropped as well, the computed match
+     *   points to the identity's person; audit entry (system actor) and `link_replaced_at` for the hint;
+     * - no person has the identity: the stored link stays (the panel shows a hint).
+     * Runs as the system (app syncs, console), never as a moderator action, so it needs no ability.
+     */
+    public function followIdentity(ServiceUser $serviceUser, bool $dryRun = false): string
+    {
+        if ($serviceUser->oidc_sub === null || ! $serviceUser->hasStoredLink()) {
+            return self::IDENTITY_NONE;
+        }
+
+        $owner = User::query()->where('oidc_sub', $serviceUser->oidc_sub)->first(['id']);
+
+        if ($owner === null) {
+            return self::IDENTITY_UNKNOWN;
+        }
+
+        $previous = $serviceUser->user_id;
+        $outcome = $previous === $owner->getKey() ? self::IDENTITY_SAME : self::IDENTITY_REPLACED;
+
+        if ($dryRun) {
+            return $outcome;
+        }
+
+        $serviceUser->forceFill([
+            'user_id' => null,
+            'link_source' => null,
+            'link_replaced_at' => $outcome === self::IDENTITY_REPLACED ? now() : null,
+        ])->save();
+
+        if ($outcome === self::IDENTITY_REPLACED) {
+            app(Audit::class)->recordBySystem(AuditAction::ServiceUserIdentityReplaced, $serviceUser, [
+                'service_id' => $serviceUser->service_id,
+                'external_id' => $serviceUser->external_id,
+                'previous_person_id' => $previous,
+                'person_id' => $owner->getKey(),
+            ]);
+        }
+
+        return $outcome;
     }
 
     /**

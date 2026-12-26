@@ -234,8 +234,9 @@ class PersonRegisterTest extends TestCase
         $this->assertSame([], $this->register->conflicts($this->report($this->recipes, '4', 'new@example.test'), $owner));
     }
 
-    public function test_the_app_syncs_never_reset_a_stored_link(): void
+    public function test_app_syncs_without_a_known_new_identity_keep_a_stored_link(): void
     {
+        // sub-1 belongs to no person, so the stored link stays (ServiceUserIdentityLinkTest covers known identities).
         $secret = $this->shopping->rotateSecret();
         $auth = ['Authorization' => 'Basic '.base64_encode('shoppinglist:'.$secret)];
         $chosen = User::factory()->create(['email' => 'chosen@example.test']);

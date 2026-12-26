@@ -224,7 +224,8 @@ class UsernameImportTest extends TestCase
     {
         $this->assertTrue(Schema::hasColumns('users', ['first_name', 'last_name', 'username']));
 
-        Artisan::call('migrate:rollback', ['--step' => 1, '--force' => true]);
+        // By path, so later migrations do not matter.
+        Artisan::call('migrate:rollback', ['--path' => 'database/migrations/2026_12_26_700000_add_names_and_username_to_users_table.php', '--force' => true]);
         $this->assertFalse(Schema::hasColumn('users', 'username'));
         $this->assertFalse(Schema::hasColumn('users', 'first_name'));
 

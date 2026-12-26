@@ -625,6 +625,7 @@
     "Detached": "gelöst",
     "Detached by an admin; assign it by hand.": "Von einem Admin gelöst; bitte von Hand zuordnen.",
     "Detached.": "Zuordnung gelöst.",
+    "Assignment replaced by the identity": "Zuordnung durch Anmeldedienst ersetzt",
     "Expected :expected columns, found :found.": ":expected Spalten erwartet, :found gefunden.",
     "Export CSV": "CSV exportieren",
     "ID in the app": "ID in der App",

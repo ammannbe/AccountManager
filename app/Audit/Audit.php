@@ -32,6 +32,23 @@ class Audit
     }
 
     /**
+     * For changes the system makes on its own (app syncs, console), with no actor even when someone
+     * is logged in.
+     *
+     * @param  array<string, scalar|null>  $context
+     */
+    public function recordBySystem(AuditAction $action, ?Model $subject = null, array $context = []): AuditLog
+    {
+        return AuditLog::query()->create([
+            'actor_id' => null,
+            'action' => $action,
+            'subject_type' => $subject?->getMorphClass(),
+            'subject_id' => $subject?->getKey(),
+            'context' => $context === [] ? null : $context,
+        ]);
+    }
+
+    /**
      * Only for changes an admin or moderator makes in the panel (not self-registrations or logins).
      *
      * @param  array<string, scalar|null>  $context
