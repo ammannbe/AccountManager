@@ -2,13 +2,16 @@
 
 namespace App\Models;
 
+use App\Auth\Permissions;
 use App\Connectors\Connectors;
 use App\Entitlements\Entitlements;
 use App\Enums\LoginState;
+use App\Enums\ModeratorLevel;
 use App\Households\Households;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -20,6 +23,7 @@ use Illuminate\Notifications\Notifiable;
 /**
  * @property int|null $quitto_customer_id Customer in Quitto (set only through App\Quitto\QuittoCustomers, not fillable)
  * @property string|null $email Null for listed persons: no login, no identity, no mail (never assume an address)
+ * @property ModeratorLevel|null $moderator_level Cumulative moderator level (not fillable; admins have none, App\Auth\Permissions)
  */
 #[Fillable(['name', 'email', 'password', 'billing_name', 'billing_street', 'billing_postal_code', 'billing_city', 'billing_country'])]
 #[Hidden(['password', 'remember_token'])]
@@ -41,6 +45,14 @@ class User extends Authenticatable implements FilamentUser
         static::saving(function (User $user): void {
             if ($user->is_admin && ! $user->hasEmail()) {
                 throw new \DomainException(__('Admins need an email address.'));
+            }
+
+            self::guardRoles($user);
+        });
+
+        static::deleting(function (User $user): void {
+            if (Permissions::isLastAdmin($user)) {
+                throw new \DomainException(__('The last admin cannot be removed.'));
             }
         });
 
@@ -72,8 +84,49 @@ class User extends Authenticatable implements FilamentUser
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_admin' => 'boolean',
+            'moderator_level' => ModeratorLevel::class,
             'quitto_customer_id' => 'integer',
         ];
+    }
+
+    /**
+     * Roles (is_admin, moderator_level) only change through an admin or the console, never through a
+     * moderator, also not with a crafted request; a user is either admin or moderator, moderators
+     * need a confirmed address or a login, and the last admin stays.
+     */
+    private static function guardRoles(User $user): void
+    {
+        $changed = $user->exists
+            ? $user->isDirty(['is_admin', 'moderator_level'])
+            : $user->is_admin || $user->moderator_level !== null;
+
+        if (! $changed) {
+            return;
+        }
+
+        $actor = Permissions::actor();
+
+        if ($actor !== null && ! $actor->is_admin) {
+            throw new AuthorizationException(__('Only admins change roles.'));
+        }
+
+        if ($user->is_admin && $user->moderator_level !== null) {
+            throw new \DomainException(__('A user is either an admin or a moderator.'));
+        }
+
+        if ($user->isDirty('moderator_level') && $user->moderator_level !== null && ! $user->canUseEmailServices()) {
+            throw new \DomainException(__('Moderators need a confirmed email address or a login.'));
+        }
+
+        if ($user->exists && $user->isDirty('is_admin') && ! $user->is_admin && (bool) $user->getOriginal('is_admin')
+            && ! self::query()->where('is_admin', true)->whereKeyNot($user->getKey())->exists()) {
+            throw new \DomainException(__('The last admin cannot be removed.'));
+        }
+    }
+
+    public function isModerator(): bool
+    {
+        return Permissions::level($this) !== null;
     }
 
     public function hasEmail(): bool

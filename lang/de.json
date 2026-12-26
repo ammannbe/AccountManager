@@ -658,5 +658,15 @@
     "Unknown service «:key».": "Unbekannter Dienst «:key».",
     "Without person": "Ohne Person",
     "same email address": "gleiche E-Mail-Adresse",
-    "same name": "gleicher Name"
+    "same name": "gleicher Name",
+    "Invite": "Einladen",
+    "Manage": "Verwalten",
+    "Delete": "Löschen",
+    "Level 1: create invitations and manage the own ones (follows soon).": "Stufe 1: Einladungen erstellen und die eigenen verwalten (folgt bald).",
+    "Level 2: also see and complete persons (name, email confirmation), the person register (import, assign, detach, CSV) and grant access to services released for moderators.": "Stufe 2: zusätzlich Personen sehen und ergänzen (Name, E-Mail-Bestätigung), das Personenregister (importieren, zuordnen, lösen, CSV) und Zugänge zu Diensten freigeben, die für Moderatoren freigegeben sind.",
+    "Level 3: also delete persons (not admins, not themselves, no moderators of the same or a higher level).": "Stufe 3: zusätzlich Personen löschen (keine Admins, nicht sich selbst, keine Moderatoren der gleichen oder einer höheren Stufe).",
+    "The last admin cannot be removed.": "Der letzte Admin kann nicht entfernt werden.",
+    "Moderators need a confirmed email address or a login.": "Moderatoren brauchen eine bestätigte E-Mail-Adresse oder ein Login.",
+    "Only admins change roles.": "Nur Admins ändern Rollen.",
+    "A user is either an admin or a moderator.": "Ein User ist entweder Admin oder Moderator."
 }

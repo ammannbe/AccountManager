@@ -40,6 +40,7 @@ class Service extends Model
     protected $attributes = [
         'connector' => ConnectorRegistry::DEFAULT,
         'requires_email' => true,
+        'moderators_may_grant' => false,
     ];
 
     protected $fillable = [
@@ -57,6 +58,7 @@ class Service extends Model
         'self_signup',
         'requires_approval',
         'requires_email',
+        'moderators_may_grant',
         'visible',
         'position',
     ];
@@ -72,6 +74,7 @@ class Service extends Model
             'self_signup' => 'boolean',
             'requires_approval' => 'boolean',
             'requires_email' => 'boolean',
+            'moderators_may_grant' => 'boolean',
             'visible' => 'boolean',
             'secret' => 'encrypted',
             'secret_created_at' => 'datetime',

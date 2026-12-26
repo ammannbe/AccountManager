@@ -274,9 +274,11 @@ class AnnouncementApiTest extends TestCase
         $announcement = $this->announce(['publish_at' => null, 'image_path' => UploadedFile::fake()->image('a.png')->store('announcements', 'local')]);
         $url = (string) $announcement->imageUrl();
 
+        $admin = User::factory()->admin()->create();
+
         $this->get($url)->assertNotFound();
         $this->actingAs(User::factory()->create())->get($url)->assertNotFound();
-        $this->actingAs(User::factory()->admin()->create())->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $this->actingAs($admin)->get($url)->assertOk()->assertHeader('Cache-Control', 'no-store, private');
 
         $this->get('/announcements/'.fake()->uuid().'/image')->assertNotFound();
     }

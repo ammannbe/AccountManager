@@ -34,7 +34,9 @@ Artisan::command('accounts:make-admin {email} {--password : Also set a password 
     $user = User::query()->whereRaw('LOWER(email) = ?', [mb_strtolower($email)])->first()
         ?? new User(['email' => mb_strtolower($email), 'name' => Str::before($email, '@')]);
 
+    // Admins win over moderators: the level goes.
     $user->is_admin = true;
+    $user->moderator_level = null;
     $user->email_verified_at ??= now();
 
     if ($this->option('password')) {
