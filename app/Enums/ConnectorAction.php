@@ -10,7 +10,7 @@ enum ConnectorAction: string implements HasLabel
     case Suspend = 'suspend';
     case Resume = 'resume';
     case Deprovision = 'deprovision';
-    // Scheduled check of the external state (e.g. a redeemed Wizarr invitation); logged only on changes.
+    // Scheduled check of the external state, or a one-off change like the adoption of Wizarr accounts.
     case Check = 'check';
 
     public function getLabel(): string

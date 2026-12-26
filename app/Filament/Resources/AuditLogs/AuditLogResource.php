@@ -9,6 +9,7 @@ use App\Filament\Resources\AuditLogs\Pages\ListAuditLogs;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\AccountInvitation;
 use App\Models\AuditLog;
+use App\Models\Service;
 use App\Models\ServiceAccount;
 use App\Models\ServiceUser;
 use App\Models\User;
@@ -94,6 +95,7 @@ class AuditLogResource extends Resource
             $subject instanceof User => $subject->name,
             $subject instanceof ServiceUser => $subject->label(),
             $subject instanceof ServiceAccount => "{$subject->user->name} · {$subject->service->name}",
+            $subject instanceof Service => $subject->name,
             $subject instanceof AccountInvitation => (string) __('Invitation #:id', ['id' => $subject->id]),
             $record->subject_id !== null => class_basename((string) $record->subject_type).' #'.$record->subject_id,
             default => null,
