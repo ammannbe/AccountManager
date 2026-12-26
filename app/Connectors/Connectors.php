@@ -107,6 +107,32 @@ class Connectors
     }
 
     /**
+     * Provisions a new active account right away in this process instead of the queue (an invitation
+     * without an email address sets the service password in the same request): the run the observer
+     * created is carried out here, so the queued job (dispatched after the commit) finds it done.
+     * Throws on any failure without retries or mails; the caller rolls back, and on a rollback the
+     * run and its job are gone as well. Null for passive connectors.
+     */
+    public function provisionNow(ServiceAccount $account): ?ConnectorRun
+    {
+        $run = ConnectorRun::query()
+            ->where('service_account_id', $account->getKey())
+            ->where('action', ConnectorAction::Provision)
+            ->where('status', ConnectorRunStatus::Pending)
+            ->latest('id')
+            ->first()
+            ?? $this->dispatch($account, ConnectorAction::Provision);
+
+        if ($run === null) {
+            return null;
+        }
+
+        $this->execute($run);
+
+        return $run->refresh();
+    }
+
+    /**
      * «Retry» on a failed run.
      */
     public function retry(ConnectorRun $run): void

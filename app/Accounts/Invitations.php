@@ -497,7 +497,7 @@ class Invitations
     /**
      * After the redeeming transaction: audit entry and the mail to the admins (not the creator).
      */
-    public function redeemed(AccountInvitation $invitation, User $user, bool $existingAccount): void
+    public function redeemed(AccountInvitation $invitation, User $user, bool $existingAccount, bool $withoutEmail = false): void
     {
         $invitation->load('services', 'creator');
 
@@ -506,9 +506,10 @@ class Invitations
             'existing_account' => $existingAccount,
             'services' => $invitation->services->pluck('key')->implode(',') ?: null,
             'names_differ' => $existingAccount && $invitation->presetName() !== null && mb_strtolower($invitation->presetName()) !== mb_strtolower((string) $user->name),
+            ...($withoutEmail ? ['without_email' => true, 'email_entered' => $user->hasEmail()] : []),
         ]);
 
-        Notification::send($this->adminsExcept($invitation->creator), new InvitationRedeemed($invitation, $user, $existingAccount));
+        Notification::send($this->adminsExcept($invitation->creator), new InvitationRedeemed($invitation, $user, $existingAccount, $withoutEmail));
     }
 
     /**

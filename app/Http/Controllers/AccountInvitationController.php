@@ -3,21 +3,30 @@
 namespace App\Http\Controllers;
 
 use App\Accounts\Invitations;
+use App\Accounts\InvitationsWithoutEmail;
 use App\Accounts\InvitationUnavailable;
+use App\Connectors\ConnectorException;
+use App\Connectors\Connectors;
 use App\Http\Requests\JoinInvitationRequest;
 use App\Models\AccountInvitation;
+use App\Models\ServiceAccount;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
+use Throwable;
 
 /**
  * The public link of an invitation (`/join/{token}`, not `/invitations/{token}` of the households):
  * guests enter the names and an address and confirm it by mail (Registrar::confirm()), logged in
- * persons add the services to their account. Unknown, expired, revoked and used links all get the
- * same neutral page with the same status.
+ * persons add the services to their account. Invitations without an email (all services need no
+ * address) are redeemed right on the page: names, optional address and the service password, the
+ * person is created in the same request (InvitationsWithoutEmail). Unknown, expired, revoked and used
+ * links all get the same neutral page with the same status.
  */
 class AccountInvitationController extends Controller
 {
@@ -49,6 +58,19 @@ class AccountInvitationController extends Controller
             ? ! $invitations->usernameFor($invitation, $invitation->first_name, $invitation->last_name)->available()
             : false;
 
+        if (! $invitation->needsEmail()) {
+            return view('invitations.join-without-email', [
+                'invitation' => $invitation,
+                'token' => $token,
+                'usernameTaken' => $usernameTaken,
+                'presetUsername' => $usernameTaken ? null : ($invitation->hasPresetName() || $invitation->username !== null
+                    ? $invitations->usernameFor($invitation, $invitation->first_name, $invitation->last_name)->username
+                    : null),
+                'passwordServices' => app(InvitationsWithoutEmail::class)->passwordServices($invitation),
+                'renderedAt' => Crypt::encryptString((string) now()->getTimestamp()),
+            ]);
+        }
+
         return view('invitations.join', [
             'invitation' => $invitation,
             'token' => $token,
@@ -57,13 +79,22 @@ class AccountInvitationController extends Controller
         ]);
     }
 
-    public function store(string $token, Invitations $invitations): View|Response|RedirectResponse
+    public function store(Request $request, string $token, Invitations $invitations): View|Response|RedirectResponse
     {
         $invitation = $this->find($token, $invitations);
 
         // Invalid links get the neutral page before any validation message.
         if ($invitation === null) {
             return $this->invalid();
+        }
+
+        if (! $invitation->needsEmail()) {
+            // Logged in: the consent page adds the services to the own account instead.
+            if ($request->user() !== null) {
+                return redirect()->route('invitations.join', ['token' => $token]);
+            }
+
+            return $this->redeemWithoutEmail($invitation, $token);
         }
 
         /** @var JoinInvitationRequest $request */
@@ -92,6 +123,74 @@ class AccountInvitationController extends Controller
     public function sent(): View
     {
         return view('invitations.sent');
+    }
+
+    /**
+     * After an invitation without an email: the username and the services (from the session, once).
+     */
+    public function done(Request $request): View|RedirectResponse
+    {
+        $joined = $request->session()->get('invitation_joined');
+
+        if (! is_array($joined)) {
+            return redirect()->route('login');
+        }
+
+        return view('invitations.done', ['joined' => $joined]);
+    }
+
+    /**
+     * One step without a mail: the person, the accounts and the service password. The password is
+     * never flashed back, logged or stored; a failure keeps the link usable.
+     */
+    private function redeemWithoutEmail(AccountInvitation $invitation, string $token): RedirectResponse|Response
+    {
+        /** @var JoinInvitationRequest $request */
+        $request = app(JoinInvitationRequest::class);
+        $back = fn (string $field, string $message): RedirectResponse => redirect()->route('invitations.join', ['token' => $token])
+            ->withInput($request->except(['password', 'password_confirmation', 'rendered_at', 'website']))
+            ->withErrors([$field => $message]);
+
+        try {
+            $redemption = app(InvitationsWithoutEmail::class)->redeem(
+                $invitation,
+                $request->string('first_name')->toString(),
+                $request->string('last_name')->toString(),
+                $request->string('email')->toString(),
+                $request->filled('password') ? (string) $request->input('password') : null,
+                app()->getLocale(),
+            );
+        } catch (InvitationUnavailable $exception) {
+            return match ($exception->reason) {
+                InvitationUnavailable::USERNAME => $back('first_name', __('No username can be set up for this name automatically. Please ask the person who invited you; they can sort it out.')),
+                InvitationUnavailable::EMAIL_TAKEN => $back('email', __('This email address cannot be used here. Leave the field empty; the address can be added later.')),
+                default => $this->invalid(),
+            };
+        } catch (ConnectorException $exception) {
+            // Only the invitation and the error of the service (it never holds the password).
+            Log::warning('Redeeming an invitation without an email failed in a service', ['invitation' => $invitation->id, 'permanent' => $exception->permanent, 'error' => Str::limit($exception->getMessage(), 300)]);
+
+            return $back('password', $exception->permanent
+                ? __('Your account cannot be set up automatically. Please ask the person who invited you.')
+                : __('Your account could not be set up right now. Nothing was saved; please try again in a few minutes.'));
+        } catch (Throwable $exception) {
+            report($exception);
+
+            return $back('password', __('Your account could not be set up right now. Nothing was saved; please try again in a few minutes.'));
+        }
+
+        $connectors = app(Connectors::class);
+
+        return redirect()->route('invitations.join.done')->with('invitation_joined', [
+            'name' => $redemption->user->first_name ?: $redemption->user->name,
+            'username' => $redemption->user->username,
+            'services' => collect($redemption->accounts)->map(fn (ServiceAccount $account): array => [
+                'name' => $account->service->name,
+                'url' => $connectors->status($account)->url ?? $account->service->url,
+            ])->all(),
+            'with_password' => app(InvitationsWithoutEmail::class)->passwordServices($redemption->invitation)->isNotEmpty(),
+            'email_sent' => $redemption->emailConfirmationSent,
+        ]);
     }
 
     /**

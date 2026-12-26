@@ -26,11 +26,13 @@ class PersonEmail
     }
 
     /**
-     * Sends the confirmation link to the address; an open link of the person is replaced.
+     * Sends the confirmation link to the address; an open link of the person is replaced. With
+     * $byPerson the person entered it (redeeming an invitation without an email), so the mail does not
+     * say an admin added it.
      *
      * @throws PersonEmailConflict when another person has the address
      */
-    public function request(User $user, string $email, ?string $locale = null): Registration
+    public function request(User $user, string $email, ?string $locale = null, bool $byPerson = false): Registration
     {
         $email = mb_strtolower(trim($email));
 
@@ -57,9 +59,9 @@ class PersonEmail
             ]);
         });
 
-        Notification::route('mail', $email)->notify(new ConfirmRegistration(null, $token, $locale, addedByAdmin: true));
+        Notification::route('mail', $email)->notify(new ConfirmRegistration(null, $token, $locale, addedByAdmin: ! $byPerson));
         // No address in the log: the registration keeps it until it is pruned.
-        app(Audit::class)->record(AuditAction::EmailRequested, $user, ['registration_id' => $registration->getKey(), 'had_email' => $user->hasEmail()]);
+        app(Audit::class)->record(AuditAction::EmailRequested, $user, ['registration_id' => $registration->getKey(), 'had_email' => $user->hasEmail(), ...($byPerson ? ['by_person' => true] : [])]);
 
         return $registration;
     }
