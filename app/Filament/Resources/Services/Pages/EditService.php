@@ -6,6 +6,7 @@ use App\Auth\Permissions;
 use App\Connectors\ConnectorException;
 use App\Connectors\Emby\EmbyTemplate;
 use App\Connectors\EmbyConnector;
+use App\Connectors\VaultwardenConnector;
 use App\Filament\Resources\Services\Schemas\ServiceForm;
 use App\Filament\Resources\Services\ServiceResource;
 use App\Models\Service;
@@ -109,6 +110,29 @@ class EditService extends EditRecord
                         ->body(new HtmlString('<ul>'.collect(EmbyTemplate::summary($snapshot))->map(fn (string $value, string $label): string => '<li>'.e($label).': '.e($value).'</li>')->implode('').'</ul>'))
                         ->success()
                         ->persistent()
+                        ->send();
+                }),
+            Action::make('vaultwardenTestConnection')
+                ->label(__('Test connection'))
+                ->icon(Heroicon::OutlinedSignal)
+                ->color('gray')
+                ->authorize(fn (): bool => Permissions::isAdmin())
+                ->visible(fn (Service $record): bool => $record->connector === VaultwardenConnector::KEY)
+                ->action(function (Service $record): void {
+                    Permissions::authorize(Permissions::ADMINISTER);
+
+                    try {
+                        $result = app(VaultwardenConnector::class)->testConnection($record);
+                    } catch (ConnectorException $exception) {
+                        Notification::make()->title(__('No connection to Vaultwarden'))->body(self::safeMessage($exception))->danger()->persistent()->send();
+
+                        return;
+                    }
+
+                    Notification::make()
+                        ->title(__('Connected with Vaultwarden'))
+                        ->body(__('Admin login works: :count user(s), :invited of them invited and not registered yet.', ['count' => $result['users'], 'invited' => $result['invited']]))
+                        ->success()
                         ->send();
                 }),
             DeleteAction::make(),
