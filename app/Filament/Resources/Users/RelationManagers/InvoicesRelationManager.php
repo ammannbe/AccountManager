@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\RelationManagers;
 
+use App\Auth\Permissions;
 use App\Billing\BillingConfig;
 use App\Billing\Money;
 use App\Filament\Resources\Invoices\InvoiceResource;
@@ -21,7 +22,7 @@ class InvoicesRelationManager extends RelationManager
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
-        return app(BillingConfig::class)->available() && parent::canViewForRecord($ownerRecord, $pageClass);
+        return Permissions::isAdmin() && app(BillingConfig::class)->available() && parent::canViewForRecord($ownerRecord, $pageClass);
     }
 
     public static function getTitle(Model $ownerRecord, string $pageClass): string

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Households;
 
+use App\Filament\Concerns\AdminOnly;
 use App\Filament\Resources\Households\Pages\ListHouseholds;
 use App\Filament\Resources\Households\Pages\ViewHousehold;
 use App\Filament\Resources\Households\RelationManagers\InvitationsRelationManager;
@@ -24,6 +25,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class HouseholdResource extends Resource
 {
+    use AdminOnly;
+
     protected static ?string $model = Household::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedHome;

@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\RelationManagers;
 
 use App\Accounts\Access;
+use App\Auth\Permissions;
 use App\Connectors\ConnectorRegistry;
 use App\Connectors\Connectors;
 use App\Enums\AccountStatus;
@@ -29,6 +30,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
@@ -48,25 +50,33 @@ class ServiceAccountsRelationManager extends RelationManager
         return $schema->components([
             Select::make('service_id')
                 ->label(__('Service'))
-                ->relationship('service', 'name')
+                // Moderators only see the services an admin released for them.
+                ->relationship('service', 'name', modifyQueryUsing: fn (Builder $query): Builder => Permissions::isAdmin() ? $query : $query->where('moderators_may_grant', true))
                 // Listed persons (no confirmed address, no identity) only get services without the requirement.
                 ->disableOptionWhen(fn (string $value): bool => ! $this->allows((int) $value))
                 ->helperText(fn (): ?string => $this->ownerCanUseEmailServices() ? null : (string) __('The person has no confirmed email address: only services without an email requirement can be added.'))
                 ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
-                    if (! $this->allows((int) $value)) {
+                    if (! Permissions::canGrant(Permissions::actor(), Service::query()->find((int) $value))) {
+                        $fail(__('Moderators may only grant access to services released for them.'));
+                    } elseif (! $this->allows((int) $value)) {
                         $fail(__('This service needs a confirmed email address.'));
                     }
                 })
                 ->required()
                 ->unique(ignoreRecord: true, modifyRuleUsing: fn (Unique $rule) => $rule->where('user_id', $this->getOwnerRecord()->getKey())),
             // Later changes go through the actions (suspending mails the reason).
-            Select::make('status')->label(__('Status'))->options(AccountStatus::class)->default(AccountStatus::Active)->required()->visibleOn('create'),
+            // Moderators always grant active access (grantData()); the rest of the fields stay with the admins.
+            Select::make('status')->label(__('Status'))->options(AccountStatus::class)->default(AccountStatus::Active)->required()
+                ->visible(fn (string $operation): bool => $operation === 'create' && Permissions::isAdmin()),
             Toggle::make('is_admin')
                 ->label(__('Admin in the service'))
+                ->visible(fn (): bool => Permissions::isAdmin())
                 ->helperText(__('Sent to the app in the entitlements (and as admin group, if the service has one) while the account is active.')),
-            TextInput::make('external_username')->label(__('Username in the service'))->helperText(__('For external services, shown to the user.'))->maxLength(255),
+            TextInput::make('external_username')->label(__('Username in the service'))->helperText(__('For external services, shown to the user.'))->maxLength(255)
+                ->visible(fn (): bool => Permissions::isAdmin()),
             TextInput::make('external_id')
                 ->label(__('ID in the service'))
+                ->visible(fn (): bool => Permissions::isAdmin())
                 ->helperText(__('Wizarr user id (number) or Wizarr username; leave empty to send an invitation.'))
                 ->maxLength(255),
             Textarea::make('note')->label(__('Note'))->columnSpanFull(),
@@ -96,16 +106,25 @@ class ServiceAccountsRelationManager extends RelationManager
                 TextColumn::make('created_at')->label(__('Requested at'))->dateTime(),
             ])
             ->headerActions([
-                CreateAction::make()->label(__('Add service')),
+                CreateAction::make()
+                    ->label(__('Add service'))
+                    ->visible(fn (): bool => Permissions::canManage(Permissions::actor(), $this->owner()))
+                    ->mutateDataUsing(fn (array $data): array => $this->grantData($data)),
             ])
             ->recordActions([
                 Action::make('approve')
                     ->label(__('Approve'))
                     ->icon('heroicon-o-check')
                     ->color('success')
+                    ->authorize(fn (ServiceAccount $record): bool => $this->mayGrant($record->service))
                     ->visible(fn (ServiceAccount $record): bool => $record->status === AccountStatus::Requested && app(Access::class)->allows($record->user, $record->service))
-                    ->action(fn (ServiceAccount $record) => app(Access::class)->approve($record)),
+                    ->action(function (ServiceAccount $record): void {
+                        $this->ensureMayGrant($record->service);
+                        app(Access::class)->approve($record);
+                    }),
                 Action::make('suspend')
+                    ->authorize(fn (): bool => Permissions::isAdmin())
+                    ->before(fn () => Permissions::authorize(Permissions::ADMINISTER))
                     ->label(__('Suspend'))
                     ->icon('heroicon-o-no-symbol')
                     ->color('danger')
@@ -116,6 +135,8 @@ class ServiceAccountsRelationManager extends RelationManager
                     ->visible(fn (ServiceAccount $record): bool => $record->status === AccountStatus::Active)
                     ->action(fn (ServiceAccount $record, array $data) => app(Access::class)->suspend($record, (string) $data['reason'], self::admin())),
                 Action::make('reactivate')
+                    ->authorize(fn (): bool => Permissions::isAdmin())
+                    ->before(fn () => Permissions::authorize(Permissions::ADMINISTER))
                     ->label(__('Reactivate'))
                     ->icon('heroicon-o-arrow-uturn-left')
                     ->color('success')
@@ -126,6 +147,8 @@ class ServiceAccountsRelationManager extends RelationManager
                     ->visible(fn (ServiceAccount $record): bool => $record->status === AccountStatus::Suspended)
                     ->action(fn (ServiceAccount $record, array $data) => app(Access::class)->reactivate($record, $data['message'] ?? null, self::admin())),
                 Action::make('connectorRetry')
+                    ->authorize(fn (): bool => Permissions::isAdmin())
+                    ->before(fn () => Permissions::authorize(Permissions::ADMINISTER))
                     ->label(__('Retry'))
                     ->icon(Heroicon::OutlinedArrowPath)
                     ->color('gray')
@@ -137,6 +160,8 @@ class ServiceAccountsRelationManager extends RelationManager
                         Notification::make()->title(__('Queued.'))->success()->send();
                     }),
                 Action::make('connectorLog')
+                    ->authorize(fn (): bool => Permissions::isAdmin())
+                    ->before(fn () => Permissions::authorize(Permissions::ADMINISTER))
                     ->label(__('Connector log'))
                     ->icon(Heroicon::OutlinedListBullet)
                     ->color('gray')
@@ -173,6 +198,52 @@ class ServiceAccountsRelationManager extends RelationManager
                 EditAction::make(),
                 DeleteAction::make(),
             ]);
+    }
+
+    /**
+     * Moderators grant active access to released services only; the admin fields are dropped
+     * whatever the request sends.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function grantData(array $data): array
+    {
+        $this->ensureMayGrant(Service::query()->find((int) ($data['service_id'] ?? 0)));
+
+        if (Permissions::isAdmin()) {
+            return $data;
+        }
+
+        return [
+            'service_id' => $data['service_id'],
+            'note' => $data['note'] ?? null,
+            'status' => AccountStatus::Active,
+            'approved_at' => now(),
+        ];
+    }
+
+    private function mayGrant(?Service $service): bool
+    {
+        $actor = Permissions::actor();
+
+        return $service !== null && Permissions::canGrant($actor, $service) && Permissions::canManage($actor, $this->owner());
+    }
+
+    private function ensureMayGrant(?Service $service): void
+    {
+        Permissions::authorize(Permissions::GRANT_ACCESS, $service);
+
+        if (! $this->mayGrant($service)) {
+            throw new AuthorizationException(__('You may not grant this access.'));
+        }
+    }
+
+    private function owner(): ?User
+    {
+        $owner = $this->getOwnerRecord();
+
+        return $owner instanceof User ? $owner : null;
     }
 
     private static function hasConnector(ServiceAccount $account): bool

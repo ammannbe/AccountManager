@@ -7,6 +7,7 @@ use App\Accounts\PersonImportResult;
 use App\Accounts\PersonLinkConflict;
 use App\Accounts\PersonRegister;
 use App\Accounts\PersonRegisterCsv;
+use App\Auth\Permissions;
 use App\Enums\LinkSource;
 use App\Filament\Resources\ServiceUsers\Pages\ListServiceUsers;
 use App\Models\ServiceUser;
@@ -19,16 +20,19 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Admin actions of the person register (App\Accounts\PersonRegister): import reported users as
- * persons, assign them by hand, detach them, and the CSV review.
+ * Actions of the person register (App\Accounts\PersonRegister) for admins and moderators from level 2
+ * (Permissions::MANAGE_PERSONS, checked again in every handler): import reported users as persons,
+ * assign them by hand, detach them, and the CSV review. Moderators only move links of persons they
+ * manage (never admins, themselves or moderators of the same or a higher level).
  */
 class ServiceUserActions
 {
@@ -60,12 +64,15 @@ class ServiceUserActions
         return Action::make('importPerson')
             ->label(__('Import as person'))
             ->icon(Heroicon::OutlinedUserPlus)
-            ->authorize(self::isAdmin(...))
+            ->authorize(self::mayManage(...))
             ->visible(fn (ServiceUser $record): bool => ! $record->hasStoredLink())
             ->requiresConfirmation()
             ->modalHeading(__('Import as person'))
             ->modalDescription(fn (ServiceUser $record): HtmlString => self::preview(app(PersonRegister::class)->import($record, dryRun: true)))
-            ->action(fn (ServiceUser $record) => self::notify(app(PersonRegister::class)->import($record)));
+            ->action(function (ServiceUser $record): void {
+                Permissions::authorize(Permissions::MANAGE_PERSONS);
+                self::notify(app(PersonRegister::class)->import($record));
+            });
     }
 
     public static function bulkImport(): BulkAction
@@ -73,11 +80,14 @@ class ServiceUserActions
         return BulkAction::make('importPersons')
             ->label(__('Import as person'))
             ->icon(Heroicon::OutlinedUserPlus)
-            ->authorize(self::isAdmin(...))
+            ->authorize(self::mayManage(...))
             ->requiresConfirmation()
             ->modalHeading(__('Import as persons'))
             ->modalDescription(fn (Collection $records): HtmlString => self::preview(app(PersonRegister::class)->import(self::serviceUsers($records), dryRun: true)))
-            ->action(fn (Collection $records) => self::notify(app(PersonRegister::class)->import(self::serviceUsers($records))))
+            ->action(function (Collection $records): void {
+                Permissions::authorize(Permissions::MANAGE_PERSONS);
+                self::notify(app(PersonRegister::class)->import(self::serviceUsers($records)));
+            })
             ->deselectRecordsAfterCompletion();
     }
 
@@ -86,7 +96,7 @@ class ServiceUserActions
         return Action::make('assignPerson')
             ->label(__('Assign person'))
             ->icon(Heroicon::OutlinedLink)
-            ->authorize(self::isAdmin(...))
+            ->authorize(fn (ServiceUser $record): bool => self::mayChange($record))
             ->modalDescription(fn (ServiceUser $record): string => ($hint = ServiceUserActions::suggestionLabel($record)) !== null
                 ? __('Suggestion: :hint', ['hint' => $hint])
                 : __('A manual assignment wins over the automatic match and survives the syncs of the app.'))
@@ -99,6 +109,7 @@ class ServiceUserActions
             ])
             ->action(function (ServiceUser $record, array $data, Action $action): void {
                 $user = self::user($data['user_id']);
+                self::ensureMayChange($record, $user);
 
                 try {
                     app(PersonRegister::class)->assign($record, $user, force: (bool) ($data['force'] ?? false));
@@ -116,7 +127,7 @@ class ServiceUserActions
         return BulkAction::make('assignPersons')
             ->label(__('Assign person'))
             ->icon(Heroicon::OutlinedLink)
-            ->authorize(self::isAdmin(...))
+            ->authorize(self::mayManage(...))
             ->modalDescription(__('A manual assignment wins over the automatic match and survives the syncs of the app.'))
             ->schema([
                 self::personSelect(),
@@ -126,10 +137,19 @@ class ServiceUserActions
             ])
             ->action(function (Collection $records, array $data): void {
                 $user = self::user($data['user_id']);
+                self::ensureMayChange(null, $user);
                 $register = app(PersonRegister::class);
                 $skipped = 0;
+                $denied = 0;
 
                 foreach (self::serviceUsers($records) as $record) {
+                    // Moderators skip users of persons they do not manage.
+                    if (! self::mayChange($record)) {
+                        $denied++;
+
+                        continue;
+                    }
+
                     try {
                         $register->assign($record, $user, force: (bool) ($data['force'] ?? false));
                     } catch (PersonLinkConflict) {
@@ -138,8 +158,9 @@ class ServiceUserActions
                 }
 
                 Notification::make()
-                    ->title(__(':assigned assigned to :name, :skipped skipped because they contradict the person.', ['assigned' => $records->count() - $skipped, 'name' => $user->name, 'skipped' => $skipped]))
-                    ->status($skipped > 0 ? 'warning' : 'success')
+                    ->title(__(':assigned assigned to :name, :skipped skipped because they contradict the person.', ['assigned' => $records->count() - $skipped - $denied, 'name' => $user->name, 'skipped' => $skipped]))
+                    ->body($denied > 0 ? (string) __(':count skipped: they belong to a person you do not manage.', ['count' => $denied]) : null)
+                    ->status($skipped + $denied > 0 ? 'warning' : 'success')
                     ->send();
             })
             ->deselectRecordsAfterCompletion();
@@ -151,11 +172,12 @@ class ServiceUserActions
             ->label(__('Detach person'))
             ->icon(Heroicon::OutlinedLinkSlash)
             ->color('danger')
-            ->authorize(self::isAdmin(...))
+            ->authorize(fn (ServiceUser $record): bool => self::mayChange($record))
             ->visible(fn (ServiceUser $record): bool => $record->user_id !== null || (! $record->hasStoredLink() && self::hasPerson($record)))
             ->requiresConfirmation()
             ->modalDescription(__('The user of the app stays without person (also no automatic match) until you assign or import it again. Nothing changes in the app.'))
             ->action(function (ServiceUser $record): void {
+                self::ensureMayChange($record);
                 app(PersonRegister::class)->unlink($record);
                 Notification::make()->title(__('Detached.'))->success()->send();
             });
@@ -167,15 +189,27 @@ class ServiceUserActions
             ->label(__('Detach person'))
             ->icon(Heroicon::OutlinedLinkSlash)
             ->color('danger')
-            ->authorize(self::isAdmin(...))
+            ->authorize(self::mayManage(...))
             ->requiresConfirmation()
             ->modalDescription(__('The users of the app stay without person (also no automatic match) until you assign or import them again. Nothing changes in the app.'))
             ->action(function (Collection $records): void {
+                Permissions::authorize(Permissions::MANAGE_PERSONS);
+                $skipped = 0;
+
                 foreach (self::serviceUsers($records) as $record) {
+                    if (! self::mayChange($record)) {
+                        $skipped++;
+
+                        continue;
+                    }
+
                     app(PersonRegister::class)->unlink($record);
                 }
 
-                Notification::make()->title(__('Detached.'))->success()->send();
+                Notification::make()
+                    ->title($skipped > 0 ? __('Detached, :skipped skipped (persons you do not manage).', ['skipped' => $skipped]) : __('Detached.'))
+                    ->status($skipped > 0 ? 'warning' : 'success')
+                    ->send();
             })
             ->deselectRecordsAfterCompletion();
     }
@@ -189,8 +223,10 @@ class ServiceUserActions
             ->label(__('Export CSV'))
             ->icon(Heroicon::OutlinedArrowDownTray)
             ->color('gray')
-            ->authorize(self::isAdmin(...))
+            ->authorize(self::mayManage(...))
             ->action(function (ListServiceUsers $livewire): StreamedResponse {
+                Permissions::authorize(Permissions::MANAGE_PERSONS);
+
                 /** @var Builder<ServiceUser> $query */
                 $query = $livewire->getFilteredTableQuery() ?? ServiceUserResource::getEloquentQuery();
                 $rows = $query->with(['service', 'matchedUser'])->orderBy('service_users.id')->lazy(500);
@@ -214,7 +250,7 @@ class ServiceUserActions
             ->label(__('Import CSV'))
             ->icon(Heroicon::OutlinedArrowUpTray)
             ->color('gray')
-            ->authorize(self::isAdmin(...))
+            ->authorize(self::mayManage(...))
             ->modalDescription(__('Columns :columns (from «Export CSV»). Only service, external_id, person_email and person_name are read; empty person columns leave a line unchanged. With an error nothing is changed.', ['columns' => implode(', ', PersonRegisterCsv::COLUMNS)]))
             ->schema([
                 FileUpload::make('file')
@@ -226,9 +262,10 @@ class ServiceUserActions
                 Toggle::make('dry_run')->label(__('Check only (change nothing)'))->default(true),
             ])
             ->action(function (array $data, Action $action): void {
+                Permissions::authorize(Permissions::MANAGE_PERSONS);
                 $file = $data['file'];
                 $contents = $file instanceof TemporaryUploadedFile ? (string) file_get_contents($file->getRealPath()) : '';
-                $result = app(PersonRegisterCsv::class)->import($contents, dryRun: (bool) $data['dry_run']);
+                $result = app(PersonRegisterCsv::class)->import($contents, dryRun: (bool) $data['dry_run'], actor: Permissions::actor());
 
                 self::notifyCsv($result);
 
@@ -243,7 +280,7 @@ class ServiceUserActions
         return Select::make('user_id')
             ->label(__('Person'))
             ->searchable()
-            ->getSearchResultsUsing(fn (string $search): array => User::query()
+            ->getSearchResultsUsing(fn (string $search): array => Permissions::manageable(User::query(), Permissions::actor())
                 ->where(fn ($query) => $query->where('name', 'like', '%'.$search.'%')->orWhere('email', 'like', '%'.$search.'%'))
                 ->orderBy('name')
                 ->limit(50)
@@ -324,10 +361,35 @@ class ServiceUserActions
         return $orFail ? $query->firstOrFail() : $query->first();
     }
 
-    private static function isAdmin(): bool
+    private static function mayManage(): bool
     {
-        $user = Auth::user();
+        return Gate::allows(Permissions::MANAGE_PERSONS);
+    }
 
-        return $user instanceof User && $user->is_admin;
+    /**
+     * Whether the actor may move the link of the reported user: its current person (if any) and the
+     * new one (if given) must be persons the actor manages.
+     */
+    private static function mayChange(?ServiceUser $record, ?User $target = null): bool
+    {
+        $actor = Permissions::actor();
+
+        if (! Gate::allows(Permissions::MANAGE_PERSONS)) {
+            return false;
+        }
+
+        $current = $record !== null ? app(PersonRegister::class)->person($record) : null;
+
+        return ($current === null || Permissions::canManage($actor, $current))
+            && ($target === null || Permissions::canManage($actor, $target));
+    }
+
+    private static function ensureMayChange(?ServiceUser $record, ?User $target = null): void
+    {
+        Permissions::authorize(Permissions::MANAGE_PERSONS);
+
+        if (! self::mayChange($record, $target)) {
+            throw new AuthorizationException(__('You may not change the links of this person.'));
+        }
     }
 }

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Plans;
 use App\Billing\BillingConfig;
 use App\Enums\PlanInterval;
 use App\Enums\SubscriptionStatus;
+use App\Filament\Concerns\AdminOnly;
 use App\Filament\Resources\Plans\Pages\CreatePlan;
 use App\Filament\Resources\Plans\Pages\EditPlan;
 use App\Filament\Resources\Plans\Pages\ListPlans;
@@ -34,6 +35,8 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class PlanResource extends Resource
 {
+    use AdminOnly;
+
     protected static ?string $model = Plan::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleStack;

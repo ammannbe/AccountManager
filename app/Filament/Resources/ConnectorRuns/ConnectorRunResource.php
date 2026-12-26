@@ -5,6 +5,7 @@ namespace App\Filament\Resources\ConnectorRuns;
 use App\Connectors\Connectors;
 use App\Enums\ConnectorAction;
 use App\Enums\ConnectorRunStatus;
+use App\Filament\Concerns\AdminOnly;
 use App\Filament\Resources\ConnectorRuns\Pages\ListConnectorRuns;
 use App\Models\ConnectorRun;
 use BackedEnum;
@@ -21,6 +22,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class ConnectorRunResource extends Resource
 {
+    use AdminOnly;
+
     protected static ?string $model = ConnectorRun::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowsRightLeft;

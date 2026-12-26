@@ -69,6 +69,10 @@ class ServiceForm
                             ->label(__('Requires an email address'))
                             ->helperText(__('On: only persons with a confirmed email address or a login get an account. Off: also persons who are only listed (without an address), e.g. for services set up by hand.'))
                             ->default(true),
+                        Toggle::make('moderators_may_grant')
+                            ->label(__('Moderators may grant access'))
+                            ->helperText(__('On: moderators from level 2 may grant and approve access to this service. Off: only admins. Admins can always grant.'))
+                            ->default(false),
                         Toggle::make('visible')->label(__('Visible in the portal'))->default(true),
                     ]),
                 Section::make(__('Connector'))

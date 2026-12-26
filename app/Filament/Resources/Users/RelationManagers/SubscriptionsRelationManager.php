@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Users\RelationManagers;
 
 use App\Accounts\Suspensions;
+use App\Auth\Permissions;
 use App\Billing\BillingConfig;
 use App\Enums\SubscriptionStatus;
 use App\Models\Plan;
@@ -30,6 +31,14 @@ use Illuminate\Support\Facades\Auth;
 class SubscriptionsRelationManager extends RelationManager
 {
     protected static string $relationship = 'subscriptions';
+
+    /**
+     * Plans and features are admin matters (also for moderators who manage the person).
+     */
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return Permissions::isAdmin() && parent::canViewForRecord($ownerRecord, $pageClass);
+    }
 
     public static function getTitle(Model $ownerRecord, string $pageClass): string
     {

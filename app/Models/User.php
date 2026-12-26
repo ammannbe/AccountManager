@@ -313,8 +313,12 @@ class User extends Authenticatable implements FilamentUser
         return $this->password ?? '';
     }
 
+    /**
+     * Admins and moderators of any level; moderators log in through the identity provider like the
+     * admins and need a confirmed address or a login (the panel shows only what their level may use).
+     */
     public function canAccessPanel(Panel $panel): bool
     {
-        return (bool) $this->is_admin;
+        return (bool) $this->is_admin || ($this->moderator_level !== null && $this->canUseEmailServices());
     }
 }

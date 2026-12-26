@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\QuittoInvoices;
 
+use App\Auth\Permissions;
 use App\Enums\QuittoInvoiceState;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\QuittoInvoice;
@@ -38,6 +39,8 @@ class QuittoActions
     public static function link(): Action
     {
         return Action::make('quittoLink')
+            ->authorize(fn (): bool => Permissions::isAdmin())
+            ->before(fn () => Permissions::authorize(Permissions::ADMINISTER))
             ->label(__('Link to Quitto'))
             ->icon('heroicon-o-link')
             ->color('gray')
@@ -79,6 +82,8 @@ class QuittoActions
     public static function unlink(): Action
     {
         return Action::make('quittoUnlink')
+            ->authorize(fn (): bool => Permissions::isAdmin())
+            ->before(fn () => Permissions::authorize(Permissions::ADMINISTER))
             ->label(__('Unlink from Quitto'))
             ->icon('heroicon-o-link-slash')
             ->color('gray')
@@ -94,6 +99,8 @@ class QuittoActions
     public static function sync(): Action
     {
         return Action::make('quittoSync')
+            ->authorize(fn (): bool => Permissions::isAdmin())
+            ->before(fn () => Permissions::authorize(Permissions::ADMINISTER))
             ->label(__('Load Quitto invoices'))
             ->icon('heroicon-o-arrow-path')
             ->color('gray')

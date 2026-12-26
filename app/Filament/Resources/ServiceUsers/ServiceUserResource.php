@@ -87,7 +87,7 @@ class ServiceUserResource extends Resource
                 TextColumn::make('matchedUser.name')
                     ->label(__('Account'))
                     ->placeholder(__('None'))
-                    ->url(fn (ServiceUser $record): ?string => $record->matched_user_id !== null ? UserResource::getUrl('edit', ['record' => $record->matched_user_id]) : null),
+                    ->url(fn (ServiceUser $record): ?string => $record->matchedUser !== null && UserResource::canEdit($record->matchedUser) ? UserResource::getUrl('edit', ['record' => $record->matched_user_id]) : null),
                 TextColumn::make('link')
                     ->label(__('Assignment'))
                     ->state(fn (ServiceUser $record): ?string => ServiceUserActions::linkLabel($record))
