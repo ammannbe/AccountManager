@@ -2,6 +2,8 @@
 
 namespace App\Accounts;
 
+use App\Audit\Audit;
+use App\Enums\AuditAction;
 use App\Models\Registration;
 use App\Models\User;
 use App\Notifications\ConfirmRegistration;
@@ -56,6 +58,8 @@ class PersonEmail
         });
 
         Notification::route('mail', $email)->notify(new ConfirmRegistration(null, $token, $locale, addedByAdmin: true));
+        // No address in the log: the registration keeps it until it is pruned.
+        app(Audit::class)->record(AuditAction::EmailRequested, $user, ['registration_id' => $registration->getKey(), 'had_email' => $user->hasEmail()]);
 
         return $registration;
     }

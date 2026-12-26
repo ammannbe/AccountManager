@@ -2,6 +2,8 @@
 
 namespace App\Accounts;
 
+use App\Audit\Audit;
+use App\Enums\AuditAction;
 use App\Enums\LinkSource;
 use App\Models\ServiceUser;
 use App\Models\User;
@@ -115,6 +117,10 @@ class PersonRegister
 
         $dryRun ? $run() : DB::transaction($run);
 
+        if (! $dryRun) {
+            app(Audit::class)->record(AuditAction::PersonsImported, null, $result->counts());
+        }
+
         return $result;
     }
 
@@ -131,7 +137,14 @@ class PersonRegister
             throw new PersonLinkConflict($conflicts);
         }
 
+        $previous = $serviceUser->user_id;
         $this->store($serviceUser, $user, LinkSource::Manual);
+        app(Audit::class)->record(AuditAction::ServiceUserAssigned, $serviceUser, [
+            'service_id' => $serviceUser->service_id,
+            'person_id' => $user->getKey(),
+            'previous_person_id' => $previous,
+            'forced' => $force && $conflicts !== [],
+        ]);
     }
 
     /**
@@ -140,7 +153,9 @@ class PersonRegister
      */
     public function unlink(ServiceUser $serviceUser): void
     {
+        $previous = $serviceUser->user_id ?? $this->person($serviceUser)?->getKey();
         $serviceUser->forceFill(['user_id' => null, 'link_source' => LinkSource::Manual])->save();
+        app(Audit::class)->record(AuditAction::ServiceUserDetached, $serviceUser, ['service_id' => $serviceUser->service_id, 'previous_person_id' => $previous]);
     }
 
     /**

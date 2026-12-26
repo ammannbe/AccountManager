@@ -2,7 +2,9 @@
 
 namespace App\Accounts;
 
+use App\Audit\Audit;
 use App\Auth\Permissions;
+use App\Enums\AuditAction;
 use App\Enums\LinkSource;
 use App\Models\Service;
 use App\Models\ServiceUser;
@@ -253,6 +255,8 @@ class PersonRegisterCsv
                 $this->register->store($item['service_user'], $user, LinkSource::Manual);
             }
         });
+
+        app(Audit::class)->record(AuditAction::PersonsCsvImported, null, ['created' => $result->created, 'assigned' => $result->assigned, 'unchanged' => $result->unchanged]);
 
         return $result;
     }

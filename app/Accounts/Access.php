@@ -2,7 +2,9 @@
 
 namespace App\Accounts;
 
+use App\Audit\Audit;
 use App\Enums\AccountStatus;
+use App\Enums\AuditAction;
 use App\Models\Service;
 use App\Models\ServiceAccount;
 use App\Models\User;
@@ -69,6 +71,7 @@ class Access
         $wasRequested = $account->status === AccountStatus::Requested;
 
         $account->update(['status' => AccountStatus::Active, 'approved_at' => $account->approved_at ?? now()]);
+        app(Audit::class)->record(AuditAction::AccessApproved, $account, ['person_id' => $account->user_id, 'service' => $account->service->key]);
 
         if ($wasRequested) {
             $account->user->notify(new AccessGranted($account));

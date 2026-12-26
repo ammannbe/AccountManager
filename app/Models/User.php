@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Audit\Audit;
 use App\Auth\Permissions;
 use App\Connectors\Connectors;
 use App\Entitlements\Entitlements;
+use App\Enums\AuditAction;
 use App\Enums\LoginState;
 use App\Enums\ModeratorLevel;
 use App\Households\Households;
@@ -72,7 +74,33 @@ class User extends Authenticatable implements FilamentUser
             if ($user->wasChanged('oidc_sub') || ($user->wasRecentlyCreated && $user->oidc_sub !== null)) {
                 app(Entitlements::class)->refresh($user);
             }
+
+            self::auditRoles($user);
         });
+
+        // Persons an admin or moderator creates or deletes (not self-registrations).
+        static::created(fn (User $user) => app(Audit::class)->recordByStaff(AuditAction::PersonCreated, $user, ['with_email' => $user->hasEmail()]));
+        static::deleted(fn (User $user) => app(Audit::class)->recordByStaff(AuditAction::PersonDeleted, $user, ['name' => $user->name]));
+    }
+
+    /**
+     * Every role change is logged, also from the console (accounts:make-admin).
+     */
+    private static function auditRoles(User $user): void
+    {
+        $created = $user->wasRecentlyCreated;
+
+        if ($user->wasChanged('is_admin') || ($created && $user->is_admin)) {
+            app(Audit::class)->record(AuditAction::AdminChanged, $user, ['from' => ! $created && (bool) $user->getOriginal('is_admin'), 'to' => (bool) $user->is_admin]);
+        }
+
+        if ($user->wasChanged('moderator_level') || ($created && $user->moderator_level !== null)) {
+            $from = $created ? null : $user->getOriginal('moderator_level');
+            app(Audit::class)->record(AuditAction::ModeratorLevelChanged, $user, [
+                'from' => $from instanceof ModeratorLevel ? $from->value : null,
+                'to' => $user->moderator_level?->value,
+            ]);
+        }
     }
 
     /**

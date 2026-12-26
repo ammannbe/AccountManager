@@ -2,6 +2,7 @@
 
 use App\Accounts\PersonRegisterCsv;
 use App\Announcements\Announcements;
+use App\Audit\Audit;
 use App\Billing\Billing;
 use App\Billing\BillingException;
 use App\Connectors\Connectors;
@@ -298,6 +299,13 @@ Artisan::command('service-users:import-csv {file : CSV from «Export CSV» in «
     return $result->errors === [] ? 0 : 1;
 })->purpose('Create or assign persons from an edited CSV of the reported users (all or nothing)');
 
+Artisan::command('audit:prune {--months=24 : Keep the entries of this many months}', function (Audit $audit) {
+    $months = max(1, (int) $this->option('months'));
+    $pruned = $audit->prune($months);
+
+    $this->info("Pruned {$pruned} audit entry(ies) older than {$months} months.");
+})->purpose('Delete audit log entries older than 24 months');
+
 Schedule::command('announcements:publish')->everyMinute()->withoutOverlapping();
 Schedule::command('entitlements:refresh')->everyFifteenMinutes();
 Schedule::command('connectors:check')->everyFifteenMinutes()->withoutOverlapping();
@@ -308,3 +316,4 @@ Schedule::command('households:prune')->daily();
 Schedule::command('quitto:sync')->hourly()->withoutOverlapping();
 Schedule::command('quitto:sync --full')->dailyAt('03:30')->withoutOverlapping();
 Schedule::command('quitto:prune')->daily();
+Schedule::command('audit:prune')->daily();
