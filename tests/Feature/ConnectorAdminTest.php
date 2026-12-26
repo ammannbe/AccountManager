@@ -142,6 +142,23 @@ class ConnectorAdminTest extends TestCase
         $this->assertSame('12', $account->fresh()?->external_id);
     }
 
+    public function test_the_user_page_shows_when_a_service_was_requested_and_approved(): void
+    {
+        $service = Service::factory()->create(['name' => 'Emby']);
+        $user = User::factory()->create();
+        $account = ServiceAccount::withoutEvents(fn (): ServiceAccount => ServiceAccount::factory()->for($user)->for($service)->create([
+            'status' => AccountStatus::Active,
+            'approved_at' => '2026-12-24 10:30:00',
+            'created_at' => '2026-12-23 08:15:00',
+        ]));
+
+        Livewire::test(ServiceAccountsRelationManager::class, ['ownerRecord' => $user, 'pageClass' => EditUser::class])
+            ->assertOk()
+            ->assertCanRenderTableColumn('created_at')
+            ->assertTableColumnFormattedStateSet('created_at', 'Dec 23, 2026 09:15:00', $account)
+            ->assertTableColumnFormattedStateSet('approved_at', 'Dec 24, 2026 11:30:00', $account);
+    }
+
     public function test_the_user_page_shows_the_linked_wizarr_user_and_a_pending_manual_suspend(): void
     {
         $emby = Service::factory()->create(['name' => 'Emby', 'connector' => 'wizarr', 'access_group' => null, 'connector_config' => ['base_url' => 'http://wizarr:5690', 'api_key' => 'k', 'server_id' => 1]]);

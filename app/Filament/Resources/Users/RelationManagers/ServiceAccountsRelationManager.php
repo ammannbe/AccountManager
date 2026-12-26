@@ -82,7 +82,8 @@ class ServiceAccountsRelationManager extends RelationManager
                     ->placeholder('–'),
                 IconColumn::make('is_admin')->label(__('Admin'))->boolean(),
                 TextColumn::make('external_username')->label(__('Username in the service')),
-                TextColumn::make('approved_at')->label(__('Approved'))->date(),
+                TextColumn::make('approved_at')->label(__('Approved'))->dateTime()->placeholder('–'),
+                TextColumn::make('created_at')->label(__('Requested at'))->dateTime(),
             ])
             ->headerActions([
                 CreateAction::make()->label(__('Add service')),
