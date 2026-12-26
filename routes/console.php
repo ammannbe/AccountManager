@@ -1,6 +1,7 @@
 <?php
 
 use App\Accounts\PersonRegisterCsv;
+use App\Accounts\UsernameGenerator;
 use App\Announcements\Announcements;
 use App\Audit\Audit;
 use App\Billing\Billing;
@@ -321,3 +322,50 @@ Schedule::command('quitto:sync')->hourly()->withoutOverlapping();
 Schedule::command('quitto:sync --full')->dailyAt('03:30')->withoutOverlapping();
 Schedule::command('quitto:prune')->daily();
 Schedule::command('audit:prune')->daily();
+
+Artisan::command('accounts:backfill-usernames {--dry-run : Only show the proposals (default)} {--apply : Set first name, last name and username}', function (UsernameGenerator $generator) {
+    $apply = (bool) $this->option('apply') && ! $this->option('dry-run');
+
+    $this->line($apply ? 'Setting usernames.' : 'Dry run: nothing is changed (use --apply to set the proposals).');
+    $this->line('The identity provider is not touched: existing usernames there stay as they are.');
+
+    $proposed = 0;
+    $manual = [];
+    /** @var array<string, true> $planned */
+    $planned = [];
+
+    // Never overwrites a username; persons whose name is not exactly "first last" are listed.
+    foreach (User::query()->whereNull('username')->orderBy('id')->lazyById() as $user) {
+        $names = $user->hasCompleteName() ? [(string) $user->first_name, (string) $user->last_name] : UsernameGenerator::split($user->name);
+        $suggestion = $names === null ? null : $generator->suggest($names[0], $names[1], $user);
+
+        if ($suggestion === null || ! $suggestion->available() || isset($planned[(string) $suggestion->username])) {
+            $manual[] = [$user->id, $user->name, $suggestion === null
+                ? 'name is not exactly first and last name'
+                : (isset($planned[(string) $suggestion->username]) ? 'same username as another person of this run' : $suggestion->message)];
+
+            continue;
+        }
+
+        $planned[(string) $suggestion->username] = true;
+        $proposed++;
+        $this->line(sprintf('%s #%d %s → %s', $apply ? 'set' : 'propose', $user->id, $user->name, $suggestion->username));
+
+        if ($apply) {
+            $user->first_name = $names[0];
+            $user->last_name = $names[1];
+            $user->username = $suggestion->username;
+            $user->usernameSource = 'backfill';
+            $user->save();
+        }
+    }
+
+    if ($manual !== []) {
+        $this->warn(count($manual).' person(s) need a username by hand (person page, admins only):');
+        $this->table(['ID', 'Name', 'Reason'], $manual);
+    }
+
+    $this->info(sprintf('%d username(s) %s, %d for manual handling.', $proposed, $apply ? 'set' : 'proposed', count($manual)));
+
+    return 0;
+})->purpose('Propose (dry run) or set first name, last name and username for existing persons named "first last"');
