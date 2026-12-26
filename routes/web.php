@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountInvitationController;
 use App\Http\Controllers\AnnouncementImageController;
 use App\Http\Controllers\Auth\OidcController;
 use App\Http\Controllers\EasterEggController;
@@ -37,6 +38,14 @@ Route::post('register/{service}', [RegistrationController::class, 'store'])->mid
 Route::get('register/{service}/sent', [RegistrationController::class, 'sent'])->name('registrations.sent');
 Route::get('confirm/{token}', [RegistrationController::class, 'show'])->name('registrations.show');
 Route::post('confirm/{token}', [RegistrationController::class, 'confirm'])->middleware('throttle:10,1')->name('registrations.confirm');
+
+// Invitation by link (App\Accounts\Invitations): independent of AUTH_SIGNUP_ENABLED. `join/sent` comes
+// before `join/{token}`; every invalid token gets the same neutral page.
+Route::get('join/sent', [AccountInvitationController::class, 'sent'])->name('invitations.join.sent');
+Route::get('join/{token}', [AccountInvitationController::class, 'show'])->middleware('throttle:20,1')->name('invitations.join');
+Route::post('join/{token}', [AccountInvitationController::class, 'store'])->middleware('throttle:10,1')->name('invitations.join.store');
+Route::get('join/{token}/login', [AccountInvitationController::class, 'login'])->middleware('throttle:10,1')->name('invitations.join.login');
+Route::post('join/{token}/accept', [AccountInvitationController::class, 'accept'])->middleware(['auth', 'throttle:10,1'])->name('invitations.join.accept');
 
 Route::middleware('auth')->group(function () {
     Route::get('/', [PortalController::class, 'index'])->name('portal');

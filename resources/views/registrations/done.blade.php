@@ -10,7 +10,20 @@
         <p class="mb-4 text-stone-600">{{ __('You already have an account: log in as usual.') }}</p>
     @endif
 
-    @if (! $service || ! $result->account)
+    @if ($result->invitation)
+        @if ($result->accounts !== [])
+            <p class="mb-2 text-sm font-medium">{{ __('Set up for you:') }}</p>
+            <ul class="mb-4 flex flex-wrap gap-2">
+                @foreach ($result->accounts as $account)
+                    <li class="badge bg-stone-100 text-stone-700">{{ $account->service->name }}</li>
+                @endforeach
+            </ul>
+        @endif
+        @if ($result->user->username)
+            <p class="mb-4 text-sm text-stone-600">{{ __('Your username: :username', ['username' => $result->user->username]) }}</p>
+        @endif
+        <div class="mt-6"><x-button :href="route('login')">{{ __('Log in') }}</x-button></div>
+    @elseif (! $service || ! $result->account)
         <div class="mt-6"><x-button :href="route('login')">{{ __('Log in') }}</x-button></div>
     @elseif ($result->account->status === AccountStatus::Requested)
         <p class="mt-4 text-stone-600">{{ __('Your access to :service needs an approval. You will get an email as soon as it is granted.', ['service' => $service->name]) }}</p>

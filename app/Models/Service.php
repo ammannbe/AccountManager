@@ -41,6 +41,7 @@ class Service extends Model
         'connector' => ConnectorRegistry::DEFAULT,
         'requires_email' => true,
         'moderators_may_grant' => false,
+        'invitation_default' => false,
     ];
 
     protected $fillable = [
@@ -59,6 +60,7 @@ class Service extends Model
         'requires_approval',
         'requires_email',
         'moderators_may_grant',
+        'invitation_default',
         'visible',
         'position',
     ];
@@ -75,6 +77,7 @@ class Service extends Model
             'requires_approval' => 'boolean',
             'requires_email' => 'boolean',
             'moderators_may_grant' => 'boolean',
+            'invitation_default' => 'boolean',
             'visible' => 'boolean',
             'secret' => 'encrypted',
             'secret_created_at' => 'datetime',
