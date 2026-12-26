@@ -67,6 +67,17 @@ class ConnectorRegistry
         return $this->has($key) && is_subclass_of($this->connectors[$key], ListsServiceUsers::class);
     }
 
+    /**
+     * The keys of the connectors that list their users themselves (no identity provider link to
+     * report, see listsServiceUsers()).
+     *
+     * @return list<string>
+     */
+    public function listingKeys(): array
+    {
+        return array_values(array_filter(array_keys($this->connectors), fn (string $key): bool => $this->listsServiceUsers($key)));
+    }
+
     public function connector(string $key): ServiceConnector
     {
         if (! $this->has($key)) {

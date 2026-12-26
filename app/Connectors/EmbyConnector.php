@@ -559,7 +559,10 @@ class EmbyConnector implements ChecksExternalState, ListsServiceUsers, ServiceCo
         return ConnectorResult::manual("{$message} Mailed {$admins->count()} admin(s).");
     }
 
-    private function forgetUser(ServiceAccount $account): void
+    /**
+     * The Emby user of the access is gone: drops its id, keeps the access (state removed).
+     */
+    public function forgetUser(ServiceAccount $account): void
     {
         $account->external_id = null;
         $account->mergeConnectorData([

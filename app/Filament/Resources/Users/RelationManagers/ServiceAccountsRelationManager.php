@@ -267,6 +267,7 @@ class ServiceAccountsRelationManager extends RelationManager
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel(__('Close')),
                 ...VaultwardenAccountActions::all(),
+                ...EmbyAccountActions::all(),
                 EditAction::make(),
                 DeleteAction::make(),
             ]);

@@ -3,8 +3,10 @@
 namespace App\Filament\Resources\Users\RelationManagers;
 
 use App\Filament\Resources\ServiceUsers\ServiceUserActions;
+use App\Filament\Resources\ServiceUsers\ServiceUserResource;
 use App\Models\ServiceUser;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -40,9 +42,11 @@ class ServiceUsersRelationManager extends RelationManager
                 TextColumn::make('name')->label(__('Name'))->placeholder('–'),
                 TextColumn::make('email')->label(__('Email'))->placeholder('–'),
                 IconColumn::make('linked')
-                    ->label(__('Linked'))
-                    ->state(fn (ServiceUser $record): bool => $record->oidc_sub !== null)
-                    ->boolean(),
+                    ->label(__('Identity provider'))
+                    ->state(fn (ServiceUser $record): string => ServiceUserResource::identityState($record))
+                    ->icon(fn (string $state): Heroicon => ServiceUserResource::identityIcon($state))
+                    ->color(fn (string $state): string => ServiceUserResource::identityColor($state))
+                    ->tooltip(fn (ServiceUser $record): string => ServiceUserResource::identityTooltip($record)),
                 TextColumn::make('link')
                     ->label(__('Assignment'))
                     ->state(fn (ServiceUser $record): ?string => ServiceUserActions::linkLabel($record))
