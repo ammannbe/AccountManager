@@ -37,7 +37,7 @@
                                     'bg-red-100 text-red-800' => $invoice->status === InvoiceStatus::Overdue,
                                     'bg-stone-100 text-stone-600' => $invoice->status === InvoiceStatus::Cancelled,
                                 ])>{{ $invoice->status->getLabel() }}</span>
-                                <a href="{{ route('invoices.pdf', $invoice) }}" class="text-sm font-medium text-brand hover:underline">{{ __('PDF') }}</a>
+                                <a href="{{ route('invoices.pdf', $invoice) }}" class="touch-target text-sm font-medium text-red-700 hover:underline">{{ __('PDF') }}</a>
                             </div>
                         </li>
                     @endforeach
@@ -85,7 +85,7 @@
                                     'bg-amber-100 text-amber-900' => $state === QuittoInvoiceState::Open,
                                     'bg-red-100 text-red-800' => $state === QuittoInvoiceState::Overdue,
                                 ])>{{ $state->getLabel() }}</span>
-                                <a href="{{ route('invoices.quitto.pdf', $invoice) }}" class="text-sm font-medium text-brand hover:underline">{{ __('PDF') }}</a>
+                                <a href="{{ route('invoices.quitto.pdf', $invoice) }}" class="touch-target text-sm font-medium text-red-700 hover:underline">{{ __('PDF') }}</a>
                             </div>
                         </li>
                     @endforeach

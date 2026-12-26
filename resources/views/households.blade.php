@@ -71,12 +71,14 @@
                                                 <option value="{{ $option->value }}" @selected($member->membership->role === $option)>{{ $option->getLabel() }}</option>
                                             @endforeach
                                         </select>
-                                        <noscript><button type="submit" class="underline">{{ __('Save') }}</button></noscript>
+                                        <noscript><button type="submit" class="touch-target underline">{{ __('Save') }}</button></noscript>
                                     </form>
-                                    <form method="POST" action="{{ route('households.members.destroy', [$household, $member]) }}" onsubmit="return confirm(@js(__('Remove :name from the household? They lose access to everything shared with the household in all connected apps, and their own contents (e.g. cookbooks, lists) are no longer shared with it; the contents stay with them.', ['name' => $member->name])))">
+                                    <form method="POST" action="{{ route('households.members.destroy', [$household, $member]) }}"
+                                        data-confirm="{{ __('Remove :name from the household? They lose access to everything shared with the household in all connected apps, and their own contents (e.g. cookbooks, lists) are no longer shared with it; the contents stay with them.', ['name' => $member->name]) }}"
+                                        data-confirm-title="{{ __('Remove') }}">
                                         @csrf
                                         @method('DELETE')
-                                        <button type="submit" class="text-red-700 underline">{{ __('Remove') }}</button>
+                                        <button type="submit" class="touch-target text-red-700 underline">{{ __('Remove') }}</button>
                                     </form>
                                 </span>
                             @else
@@ -109,7 +111,7 @@
                                     <form method="POST" action="{{ route('households.invitations.destroy', [$household, $invitation]) }}">
                                         @csrf
                                         @method('DELETE')
-                                        <button type="submit" class="text-red-700 underline">{{ __('Revoke') }}</button>
+                                        <button type="submit" class="touch-target text-red-700 underline">{{ __('Revoke') }}</button>
                                     </form>
                                 </li>
                             @endforeach
@@ -117,8 +119,11 @@
                     </div>
                 @endif
 
-                <details class="rounded-lg border border-stone-200 bg-white text-sm">
-                    <summary class="cursor-pointer px-3 py-2 font-medium">{{ __('Invite someone') }}</summary>
+                <details class="group/details overflow-hidden rounded-lg border border-stone-200 bg-white text-sm">
+                    <summary class="flex min-h-11 cursor-pointer list-none items-center gap-3 px-3 font-medium hover:bg-stone-50">
+                        <span class="min-w-0 flex-1">{{ __('Invite someone') }}</span>
+                        <span class="transition-transform group-open/details:rotate-90" aria-hidden="true">›</span>
+                    </summary>
                     <form method="POST" action="{{ route('households.invitations.store', $household) }}" class="space-y-2 border-t border-stone-200 p-3">
                         @csrf
                         <div class="flex gap-2">
@@ -133,8 +138,11 @@
                     </form>
                 </details>
 
-                <details class="rounded-lg border border-stone-200 bg-white text-sm">
-                    <summary class="cursor-pointer px-3 py-2 font-medium">{{ __('Rename') }}</summary>
+                <details class="group/details overflow-hidden rounded-lg border border-stone-200 bg-white text-sm">
+                    <summary class="flex min-h-11 cursor-pointer list-none items-center gap-3 px-3 font-medium hover:bg-stone-50">
+                        <span class="min-w-0 flex-1">{{ __('Rename') }}</span>
+                        <span class="transition-transform group-open/details:rotate-90" aria-hidden="true">›</span>
+                    </summary>
                     <form method="POST" action="{{ route('households.update', $household) }}" class="flex gap-2 border-t border-stone-200 p-3">
                         @csrf
                         @method('PUT')
@@ -145,16 +153,20 @@
             @endif
 
             <div class="flex flex-wrap gap-4 text-sm">
-                <form method="POST" action="{{ route('households.members.destroy', [$household, auth()->user()]) }}" onsubmit="return confirm(@js(__('Leave the household? You lose access to everything shared with it in all connected apps, and your own contents (e.g. cookbooks, lists) are no longer shared with it; the contents stay with you.')))">
+                <form method="POST" action="{{ route('households.members.destroy', [$household, auth()->user()]) }}"
+                    data-confirm="{{ __('Leave the household? You lose access to everything shared with it in all connected apps, and your own contents (e.g. cookbooks, lists) are no longer shared with it; the contents stay with you.') }}"
+                    data-confirm-title="{{ __('Leave household') }}" data-confirm-button="{{ __('Leave') }}">
                     @csrf
                     @method('DELETE')
-                    <button type="submit" class="text-red-700 underline">{{ __('Leave household') }}</button>
+                    <button type="submit" class="touch-target text-red-700 underline">{{ __('Leave household') }}</button>
                 </form>
                 @if ($admin)
-                    <form method="POST" action="{{ route('households.destroy', $household) }}" onsubmit="return confirm(@js(__('Delete the household? The members lose access to everything shared with it; the contents stay with their owners.')))">
+                    <form method="POST" action="{{ route('households.destroy', $household) }}"
+                        data-confirm="{{ __('Delete the household? The members lose access to everything shared with it; the contents stay with their owners.') }}"
+                        data-confirm-title="{{ __('Delete household') }}" data-confirm-button="{{ __('Delete') }}">
                         @csrf
                         @method('DELETE')
-                        <button type="submit" class="text-red-700 underline">{{ __('Delete household') }}</button>
+                        <button type="submit" class="touch-target text-red-700 underline">{{ __('Delete household') }}</button>
                     </form>
                 @endif
             </div>
