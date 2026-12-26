@@ -110,8 +110,10 @@ occ user_oidc:provider PocketID   # zeigt die Einstellungen und die ID für die 
   verwenden. Mit `soft_auto_provision` (Standard) übernimmt `user_oidc` dann das bestehende Konto.
   Dann braucht **jeder** Nextcloud-User diesen Claim; vorher mit einem Testkonto prüfen, wie sich
   ein fehlender Claim verhält.
-- **Nicht** `preferred_username` verwenden: Das Konto leitet den Pocket-ID-Benutzernamen aus dem
-  Teil der E-Mail-Adresse vor dem @ ab. Wer sich mit `admin@irgendwo.ch` registriert und Zugang
+- **Nicht** `preferred_username` verwenden: Das Konto setzt den Pocket-ID-Benutzernamen auf
+  `vorname.nachname` bzw. leitet ihn (Selbstregistrierung, ältere Personen) aus dem Teil der
+  E-Mail-Adresse vor dem @ ab; er kann sich ändern und ist kein Schlüssel für die Apps. Wer sich
+  mit `admin@irgendwo.ch` registriert und Zugang
   erhält, würde sonst mit `soft_auto_provision` im bestehenden Nextcloud-Konto `admin` landen.
 
 ## 5. Forgejo
