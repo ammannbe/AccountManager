@@ -4,8 +4,10 @@ namespace App\Filament\Resources\Users\Pages;
 
 use App\Accounts\Usernames;
 use App\Auth\Permissions;
+use App\Avatars\Avatars;
 use App\Billing\BillingAddress;
 use App\Filament\Resources\QuittoInvoices\QuittoActions;
+use App\Filament\Resources\Users\AvatarActions;
 use App\Filament\Resources\Users\DeleteUserAction;
 use App\Filament\Resources\Users\PersonEmailAction;
 use App\Filament\Resources\Users\UserResource;
@@ -14,7 +16,9 @@ use App\Identity\IdentityProviderException;
 use App\Models\User;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\HtmlString;
 
 class EditUser extends EditRecord
 {
@@ -24,11 +28,38 @@ class EditUser extends EditRecord
     {
         return [
             PersonEmailAction::make(),
+            AvatarActions::group(),
             ...QuittoActions::user(),
             DeleteUserAction::make()
                 ->modalHeading(fn (User $record): string => (string) __('Delete :name?', ['name' => $record->name]))
                 ->before(fn (User $record) => Permissions::authorize('delete', $record)),
         ];
+    }
+
+    /**
+     * The avatar (or the initials) before the usual heading.
+     */
+    public function getHeading(): string|Htmlable|null
+    {
+        /** @var User $record */
+        $record = $this->getRecord();
+        $parent = parent::getHeading();
+        $heading = $parent instanceof Htmlable ? $parent->toHtml() : e((string) $parent);
+        $src = app(Avatars::class)->url($record) ?? Avatars::placeholder($record);
+
+        // Inline styles: the panel theme does not ship the portal's utility classes.
+        return new HtmlString('<span style="display:inline-flex;align-items:center;gap:0.75rem"><img src="'.e($src).'" alt="" data-avatar style="display:inline-block;width:2.75rem;height:2.75rem;border-radius:9999px;object-fit:cover;flex-shrink:0">'.$heading.'</span>');
+    }
+
+    /**
+     * Where the avatar came from and whether it reached the targets (latest sync per target).
+     */
+    public function getSubheading(): string|Htmlable|null
+    {
+        /** @var User $record */
+        $record = $this->getRecord();
+
+        return app(Avatars::class)->summary($record);
     }
 
     /**

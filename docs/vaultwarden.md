@@ -179,6 +179,9 @@ curl -s -b /tmp/vw.cookies -H 'Accept: application/json' https://vault.<domain>/
 rm /tmp/vw.cookies
 ```
 
+Profilbilder gibt es in Vaultwarden nicht (farbiger Kreis mit Initialen): der Avatar des Kontos
+(`docs/avatars.md`) wird dorthin nicht verteilt.
+
 ## 9. Sicherheit
 
 - Das Admin-Token steht nur verschlüsselt in `connector_config`, geht nie an den Browser, in

@@ -43,6 +43,11 @@ enum AuditAction: string implements HasColor, HasLabel
     case ConnectorAccountsAdopted = 'connector.accounts_adopted';
     case ConnectorUserInvited = 'connector.user_invited';
     case ConnectorUserLinked = 'connector.user_linked';
+    case AvatarSet = 'avatar.set';
+    case AvatarRemoved = 'avatar.removed';
+    case AvatarImported = 'avatar.imported';
+    case AvatarConsentConfirmed = 'avatar.consent_confirmed';
+    case AvatarSynced = 'avatar.synced';
 
     public function getLabel(): string
     {
@@ -80,6 +85,11 @@ enum AuditAction: string implements HasColor, HasLabel
             self::ConnectorAccountsAdopted => __('Accounts adopted from Wizarr'),
             self::ConnectorUserInvited => __('Invited in the service'),
             self::ConnectorUserLinked => __('Linked with an account in the service'),
+            self::AvatarSet => __('Avatar set'),
+            self::AvatarRemoved => __('Avatar removed'),
+            self::AvatarImported => __('Avatar taken over from a service'),
+            self::AvatarConsentConfirmed => __('Avatar consent confirmed'),
+            self::AvatarSynced => __('Avatar distributed'),
         };
     }
 
@@ -87,7 +97,7 @@ enum AuditAction: string implements HasColor, HasLabel
     {
         return match ($this) {
             self::PersonDeleted, self::AppUserDeleted, self::AppUserDeletionFailed, self::InvitationRevoked, self::ConnectorUserDeleted => 'danger',
-            self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged, self::AppUserDeletionRefused, self::ServiceUserIdentityReplaced, self::ConnectorUserSuspended => 'warning',
+            self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged, self::AppUserDeletionRefused, self::ServiceUserIdentityReplaced, self::ConnectorUserSuspended, self::AvatarRemoved => 'warning',
             self::AccessGranted, self::AccessApproved, self::InvitationRedeemed, self::ConnectorUserCreated, self::ConnectorUserInvited, self::ConnectorUserLinked, self::ConnectorUserResumed => 'success',
             default => 'gray',
         };

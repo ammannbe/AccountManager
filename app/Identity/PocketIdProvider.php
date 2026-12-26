@@ -148,6 +148,56 @@ class PocketIdProvider implements IdentityProvider
     }
 
     /**
+     * PUT /users/{id}/profile-picture (v2 /api/…, v3 /api/admin/…), multipart field `file` (PNG or JPEG;
+     * Pocket ID scales it to its own square PNG). Needs the API key scope users:write. Pocket ID rate
+     * limits this route, so bulk syncs go through the queue one by one.
+     */
+    public function setProfilePicture(string $userId, string $jpeg): void
+    {
+        $path = $this->path('/users/'.$this->userIdForPath($userId).'/profile-picture');
+
+        try {
+            // Without asJson(): its Content-Type header would replace the multipart boundary.
+            $this->baseClient()->attach('file', $jpeg, 'avatar.jpg', ['Content-Type' => 'image/jpeg'])->put($path)->throw();
+        } catch (RequestException|ConnectionException $exception) {
+            // Never the body: it is the picture.
+            $status = $exception instanceof RequestException ? 'HTTP '.$exception->response->status() : 'connection failed';
+
+            throw new IdentityProviderException("Pocket ID put {$path} failed: {$status}", previous: $exception instanceof RequestException ? null : $exception);
+        }
+    }
+
+    /**
+     * DELETE /users/{id}/profile-picture: Pocket ID shows its generated default again; 404 (user gone) is fine.
+     */
+    public function removeProfilePicture(string $userId): void
+    {
+        $path = $this->path('/users/'.$this->userIdForPath($userId).'/profile-picture');
+
+        try {
+            $response = $this->client()->delete($path);
+        } catch (ConnectionException $exception) {
+            throw new IdentityProviderException("Pocket ID delete {$path} failed: ".$exception->getMessage(), previous: $exception);
+        }
+
+        if ($response->status() !== 404 && ! $response->successful()) {
+            throw new IdentityProviderException("Pocket ID delete {$path} failed: HTTP {$response->status()}");
+        }
+    }
+
+    /**
+     * Pocket ID user ids are UUIDs: nothing else goes into a path.
+     */
+    private function userIdForPath(string $userId): string
+    {
+        if (preg_match('/^[A-Za-z0-9-]{1,64}$/', $userId) !== 1) {
+            throw new IdentityProviderException('Invalid Pocket ID user id.');
+        }
+
+        return $userId;
+    }
+
+    /**
      * Ids of the groups by name, creating missing ones.
      *
      * @param  list<string>  $names
@@ -318,10 +368,14 @@ class PocketIdProvider implements IdentityProvider
 
     private function client(): PendingRequest
     {
+        return $this->baseClient()->asJson();
+    }
+
+    private function baseClient(): PendingRequest
+    {
         return Http::baseUrl($this->url)
             ->withHeaders(['X-API-KEY' => $this->apiKey])
             ->acceptJson()
-            ->asJson()
             ->timeout($this->timeout);
     }
 }

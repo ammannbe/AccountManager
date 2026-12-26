@@ -160,6 +160,17 @@ nie löscht. Unwiderruflich: Emby löscht den User mit Wiedergabeverlauf, Favori
   abgelehnt), Sammelaktion für mehrere User, automatisches Löschen. Das Entfernen eines Zugangs bzw.
   Löschen einer Person löscht weiterhin nur selbst erstellte Emby-User (Abschnitt 3).
 
+### Profilbild
+
+Der Avatar der Person (`docs/avatars.md`) geht an jeden ihrer Emby-User (erstellt, verknüpft oder
+aus Wizarr übernommen; das Bild macht einen verknüpften User nicht zum eigenen): `POST
+/Users/{id}/Images/Primary` mit dem JPEG **Base64-codiert** im Body und `Content-Type: image/jpeg`,
+Entfernen mit `DELETE /Users/{id}/Images/Primary` (`404` = kein Bild). Ein neuer Emby-User bekommt
+es direkt nach dem Anlegen als eigener Job; schlägt das fehl, bleibt die Einrichtung erfolgreich
+(Protokoll auf der Personenseite, `avatars:sync` holt es nach). «Avatar aus Emby übernehmen»
+(nur Admins) bzw. `avatars:import-emby <dienst>` liest `GET /Users/{id}/Images/Primary` und
+speichert das Bild ohne Einwilligung; verteilt wird es erst nach «Einwilligung bestätigen».
+
 ## 6. Umstieg von Wizarr
 
 Wizarr wird nicht mehr aufgerufen. Bestehende Zugänge behalten ihre Emby-User; diese gelten danach
@@ -212,12 +223,18 @@ bilden genau diese Antworten nach; gegen einen echten Emby-Server ist noch **nic
 | Ein deaktivierter User kann mit bestehenden Sitzungen keine Anfragen mehr stellen; `GET /Sessions` (mit `UserId`) und `POST /Sessions/{id}/Playing/Stop` beenden laufende Wiedergaben | Sperren | nein; ob Emby bestehende Tokens eines deaktivierten Users sofort ablehnt, ist ungeprüft |
 | `LastLoginDate`/`DateCreated` als ISO-Datum, «nie» als `0001-01-01` | «Benutzer pro Dienst» | nein |
 | `401`/`403` bei falschem Schlüssel; Weiterleitungen werden nie befolgt | sofortiger Fehler | nein |
+| `POST /Users/{id}/Images/Primary`: Body = Bild **Base64-codiert**, `Content-Type: image/jpeg`; `204`/`200` | Profilbild setzen | nein; so in der offenen MediaBrowser-Quelle (`ImageService.PostImage`: `Convert.FromBase64String`) und auf dev.emby.media («must be base64 encoded»). Falls die installierte Version rohe Bytes erwartet: Body ohne Base64 (nicht umgesetzt) |
+| `DELETE /Users/{id}/Images/Primary` → `204`, `404` ohne Bild | Profilbild entfernen | nein |
+| `GET /Users/{id}/Images/Primary` → das gespeicherte Bild (JPEG/PNG), `404` ohne Bild | «Avatar aus Emby übernehmen» | nein |
 
 Kurztest auf dem Server (Schlüssel nur in der Shell, nicht in die History):
 
 ```bash
 curl -s -H "X-Emby-Token: $EMBY_KEY" http://emby:8096/System/Info | head -c 300
 curl -s -H "X-Emby-Token: $EMBY_KEY" http://emby:8096/Users | head -c 300
+# Profilbild eines Test-Users (Base64-Body), dann wieder entfernen:
+base64 -w0 test.jpg | curl -s -X POST -H "X-Emby-Token: $EMBY_KEY" -H 'Content-Type: image/jpeg' --data-binary @- http://emby:8096/Users/<id>/Images/Primary -w '%{http_code}\n'
+curl -s -X DELETE -H "X-Emby-Token: $EMBY_KEY" http://emby:8096/Users/<id>/Images/Primary -w '%{http_code}\n'
 ```
 
 ## 8. Sicherheit

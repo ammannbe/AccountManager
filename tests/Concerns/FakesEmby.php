@@ -36,6 +36,13 @@ trait FakesEmby
      */
     protected array $embyFailures = [];
 
+    /**
+     * Primary images by user id (the decoded bytes; POST expects them Base64 encoded like Emby).
+     *
+     * @var array<array-key, string>
+     */
+    protected array $embyImages = [];
+
     private int $embyNextId = 1;
 
     protected function fakeEmby(): void
@@ -161,6 +168,10 @@ trait FakesEmby
             return Http::response($user);
         }
 
+        if (preg_match('#^/Users/([^/]+)/Images/Primary$#', $path, $matches) === 1) {
+            return $this->embyImage($request, $matches[1]);
+        }
+
         if (preg_match('#^/Users/([^/]+)(?:/(Policy|Configuration|Password))?$#', $path, $matches) === 1) {
             $id = $matches[1];
             $sub = $matches[2] ?? null;
@@ -188,6 +199,44 @@ trait FakesEmby
         }
 
         return Http::response('Not found', 404);
+    }
+
+    private function embyImage(Request $request, string $id): PromiseInterface
+    {
+        if (! isset($this->embyUsers[$id])) {
+            return Http::response('User not found', 404);
+        }
+
+        return match ($request->method()) {
+            'GET' => isset($this->embyImages[$id]) ? Http::response($this->embyImages[$id], 200, ['Content-Type' => 'image/jpeg']) : Http::response('Not found', 404),
+            'POST' => $this->embyStoreImage($request, $id),
+            'DELETE' => $this->embyDeleteImage($id),
+            default => Http::response('Not found', 404),
+        };
+    }
+
+    private function embyStoreImage(Request $request, string $id): PromiseInterface
+    {
+        $bytes = base64_decode($request->body(), true);
+
+        if ($bytes === false || $request->header('Content-Type') !== ['image/jpeg']) {
+            return Http::response('Bad image', 400);
+        }
+
+        $this->embyImages[$id] = $bytes;
+
+        return Http::response('', 204);
+    }
+
+    private function embyDeleteImage(string $id): PromiseInterface
+    {
+        if (! isset($this->embyImages[$id])) {
+            return Http::response('Not found', 404);
+        }
+
+        unset($this->embyImages[$id]);
+
+        return Http::response('', 204);
     }
 
     private function embyDelete(string $id): PromiseInterface

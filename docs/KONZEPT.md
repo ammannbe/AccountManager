@@ -1,6 +1,6 @@
 # Konzept: AccountManager (SSO, Dienste, Abos, Haushalte)
 
-Stand: 2026-12-27 · Status: Phasen 1–5 umgesetzt (Phase 4 als MVP); Phase 7, Phase 8 und Phase 6a/6b (je Konto-Teil) umgesetzt; Phase 9 (externe Dienste: Konnektoren, Emby direkt (statt Wizarr), Vaultwarden, Nextcloud/Forgejo) umgesetzt; Phase 10 (Benutzer pro Dienst, Konto-Teil) umgesetzt; Phase 11 (Ankündigungen, Konto und Apps) umgesetzt; Rechnungen per `BILLING_ENABLED` abschaltbar; Rechnungen aus Quitto (verknüpfte User) umgesetzt; Personenregister (gemeldete User als Personen übernehmen und zuordnen) umgesetzt; Personen ohne E-Mail (nur gelistet) umgesetzt; Moderatoren umgesetzt; Vor-/Nachname und Benutzernamen umgesetzt; lokale App-User löschen (Konto-Teil) umgesetzt; Einladungen per Link umgesetzt
+Stand: 2026-12-27 · Status: Phasen 1–5 umgesetzt (Phase 4 als MVP); Phase 7, Phase 8 und Phase 6a/6b (je Konto-Teil) umgesetzt; Phase 9 (externe Dienste: Konnektoren, Emby direkt (statt Wizarr), Vaultwarden, Nextcloud/Forgejo) umgesetzt; Phase 10 (Benutzer pro Dienst, Konto-Teil) umgesetzt; Phase 11 (Ankündigungen, Konto und Apps) umgesetzt; Rechnungen per `BILLING_ENABLED` abschaltbar; Rechnungen aus Quitto (verknüpfte User) umgesetzt; Personenregister (gemeldete User als Personen übernehmen und zuordnen) umgesetzt; Personen ohne E-Mail (nur gelistet) umgesetzt; Moderatoren umgesetzt; Vor-/Nachname und Benutzernamen umgesetzt; lokale App-User löschen (Konto-Teil) umgesetzt; Einladungen per Link umgesetzt; Avatare (Profilbilder, an Pocket ID und Emby verteilt) umgesetzt
 
 **Namen:** Die zentrale App heisst **AccountManager** (Repo und Projektordner), für User erscheint sie als «Konto» unter `konto.<domain>`. Pocket ID läuft unter `login.<domain>`. Im Text steht «Konto» für den AccountManager.
 
@@ -215,6 +215,12 @@ Ziel: Ein Haushalt (z. B. «Familie Muster») teilt app-übergreifend Inhalte, z
 - **Geprüft (Phase 9):** Kein eigener Konnektor, Standard `oidc-group`: Pocket ID lässt pro Client nur die erlaubten Gruppen zu; Nextcloud prüft zusätzlich mit `--group-restrict-login-to-whitelist`, Forgejo mit «Required claim» `groups` = `svc-forgejo`. Benutzer-ID in Nextcloud aus `sub` oder einem Custom Claim, nicht aus `preferred_username` (Übernahme fremder Konten möglich); Forgejo verknüpft bestehende Konten mit `ACCOUNT_LINKING = login`. Gesperrt wird nur beim nächsten Login; laufende Sitzungen, App-Passwörter (Nextcloud) sowie SSH und Tokens (Forgejo) laufen weiter, sofortige Sperre von Hand in der App. Anleitung: [`docs/nextcloud-forgejo.md`](nextcloud-forgejo.md).
 - **Benutzername im Dienst:** Pro OIDC-Dienst einstellbar («Nicht anzeigen» oder «Benutzername im Konto»): verwendet der Dienst den Pocket-ID-Benutzernamen als Benutzer-ID (z. B. Forgejo mit `USERNAME = nickname`), zeigen Portal und Panel ihn an (nur berechnet, ein eingetragener «Benutzername im Dienst» hat Vorrang); Nextcloud mit `sub` bleibt aus.
 
+### 5.8 Avatare
+
+- **Ein Bild pro Person im Konto:** die Person lädt es im Portal hoch (Häkchen «Ich bin einverstanden, dass dieses Bild in meinen Diensten angezeigt wird»), Admins und Moderatoren ab Stufe 2 im Admin-Bereich für Personen, die sie verwalten (nur mit Einwilligung der Person); beide können es entfernen (Moderation). Gespeichert wird nur eine neu codierte quadratische JPEG-Kopie (512 px, ohne Metadaten) auf dem privaten Speicher, ausgeliefert nur mit Login an die Person und das Team.
+- **Verteilung mit Einwilligung:** an Pocket ID als Profilbild (die OIDC-Apps erhalten es als `picture`-Claim und entscheiden selbst, ob sie es zeigen) und an alle Emby-User der Person, über die Queue mit Protokoll (`avatar_syncs`) und Wiederholungen; ein Fehler beim Bild lässt die Einrichtung eines Emby-Kontos nie scheitern. Vaultwarden hat keine Profilbilder; die eigenen Apps könnten den `picture`-Claim später übernehmen.
+- **Bestehende Emby-Bilder** kann ein Admin übernehmen; sie bleiben «Einwilligung offen» und werden erst verteilt, wenn ein Admin die Einwilligung bestätigt. Anleitung: [`docs/avatars.md`](avatars.md).
+
 ## 6. Änderungen in den Apps
 
 Für RecipeManager, Shoppinglist und Chorelist gleich aufgebaut, alles über `.env` schaltbar:
@@ -417,6 +423,12 @@ In den Phasen 2–3 gibt es noch kein Konto und in Pocket ID keine Selbstregistr
 - **Zugang über die Gruppe, Konto in Vaultwarden über die Adresse:** Vaultwarden prüft keine Gruppen; der OIDC-Client in Pocket ID ist auf die Zugangsgruppe beschränkt, die das Konto pflegt. Weil Vaultwarden ein eigenes Master-Passwort braucht, lädt das Konto die bestätigte Adresse ein bzw. verknüpft einen vorhandenen User mit dieser Adresse (`requires_email` an).
 - **Nie automatisch löschen:** Entfernen deaktiviert und meldet ab (ohne `SSO_ONLY` ginge sonst der Login mit Master-Passwort weiter); der Tresor bleibt. Löschen ist eine ausdrückliche Admin-Aktion, nur mit der Dienst-Einstellung, eingetippter Adresse und Änderungsprotokoll; Moderatoren nie.
 - **`SSO_ONLY` später:** erst, wenn das Master-Passwort-Konzept (Wiederherstellung, Notfallzugriff) geklärt ist.
+
+### Entschieden (2026-12-28, Avatare)
+
+- **Konto als Quelle:** das Bild entsteht im Konto und geht an Pocket ID und Emby, nie umgekehrt automatisch; Übernahmen aus Emby nur ausdrücklich durch einen Admin und erst nach bestätigter Einwilligung verteilt.
+- **Neu codieren statt speichern:** keine Originaldatei, keine Metadaten (GPS), Typ aus dem Inhalt, Pixel-Obergrenze vor dem Dekodieren.
+- **Öffentlich nur bei Pocket ID:** das Konto liefert das Bild nie öffentlich aus; Pocket ID stellt es unter einer öffentlichen URL mit der User-ID bereit (für den `picture`-Claim), das ist mit der Einwilligung abgedeckt.
 
 ### Entschieden (2026-11-14)
 

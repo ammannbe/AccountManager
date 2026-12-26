@@ -5,9 +5,11 @@ namespace App\Models;
 use App\Accounts\UsernameGenerator;
 use App\Audit\Audit;
 use App\Auth\Permissions;
+use App\Avatars\Avatars;
 use App\Connectors\Connectors;
 use App\Entitlements\Entitlements;
 use App\Enums\AuditAction;
+use App\Enums\AvatarSource;
 use App\Enums\LoginState;
 use App\Enums\ModeratorLevel;
 use App\Enums\SharedContentOnDeletion;
@@ -24,6 +26,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 
 /**
  * @property int|null $quitto_customer_id Customer in Quitto (set only through App\Quitto\QuittoCustomers, not fillable)
@@ -32,9 +35,13 @@ use Illuminate\Notifications\Notifiable;
  * @property string|null $first_name Optional for existing persons, required in the form for new ones
  * @property string|null $last_name All tokens of the last name ("van der Berg")
  * @property string|null $username "vorname.nachname", lower case, unique; not fillable, only admins override it (UsernameGenerator)
+ * @property string|null $avatar_path Re-encoded square JPEG on the private disk (random name; not fillable, only App\Avatars\Avatars)
+ * @property Carbon|null $avatar_updated_at
+ * @property Carbon|null $avatar_consent_at Null: not distributed (taken over from a service, consent open)
+ * @property AvatarSource|null $avatar_source
  */
 #[Fillable(['name', 'first_name', 'last_name', 'email', 'password', 'billing_name', 'billing_street', 'billing_postal_code', 'billing_city', 'billing_country'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'avatar_path'])]
 class User extends Authenticatable implements FilamentUser
 {
     /** @use HasFactory<UserFactory> */
@@ -89,10 +96,18 @@ class User extends Authenticatable implements FilamentUser
             app(Connectors::class)->userDeleting($user);
         });
 
+        // The picture goes with the person (the identity provider and Emby remove their users themselves).
+        static::deleted(fn (User $user) => app(Avatars::class)->forget($user));
+
         // A new identity link makes the user visible to the apps (entitlements carry the sub).
         static::saved(function (User $user): void {
             if ($user->wasChanged('oidc_sub') || ($user->wasRecentlyCreated && $user->oidc_sub !== null)) {
                 app(Entitlements::class)->refresh($user);
+            }
+
+            // A new identity gets the avatar (a person is never created with one).
+            if ($user->wasChanged('oidc_sub') && $user->oidc_sub !== null) {
+                app(Avatars::class)->identityLinked($user);
             }
 
             self::auditRoles($user);
@@ -236,7 +251,23 @@ class User extends Authenticatable implements FilamentUser
             'is_admin' => 'boolean',
             'moderator_level' => ModeratorLevel::class,
             'quitto_customer_id' => 'integer',
+            'avatar_updated_at' => 'datetime',
+            'avatar_consent_at' => 'datetime',
+            'avatar_source' => AvatarSource::class,
         ];
+    }
+
+    public function hasAvatar(): bool
+    {
+        return $this->avatar_path !== null;
+    }
+
+    /**
+     * @return HasMany<AvatarSync, $this>
+     */
+    public function avatarSyncs(): HasMany
+    {
+        return $this->hasMany(AvatarSync::class);
     }
 
     /**

@@ -51,6 +51,13 @@ final class Permissions
     /** Set or change a username by hand (admins only; moderators only get the generated one). */
     public const SET_USERNAME = 'set-username';
 
+    /**
+     * Upload, remove and redistribute the avatar of a person (level 2, only persons the actor manages;
+     * everybody with a login manages the own one in the portal). Taking a picture over from a service
+     * and confirming its consent stay with the admins (ADMINISTER).
+     */
+    public const MANAGE_AVATARS = 'manage-avatars';
+
     /** @var array<string, ModeratorLevel> minimum moderator level per ability */
     private const LEVELS = [
         self::INVITE => ModeratorLevel::Invite,
@@ -58,6 +65,7 @@ final class Permissions
         self::VIEW_PERSONS => ModeratorLevel::Manage,
         self::MANAGE_PERSONS => ModeratorLevel::Manage,
         self::GRANT_ACCESS => ModeratorLevel::Manage,
+        self::MANAGE_AVATARS => ModeratorLevel::Manage,
         self::DELETE_PERSONS => ModeratorLevel::Delete,
     ];
 
@@ -71,6 +79,7 @@ final class Permissions
         }
 
         Gate::define(self::GRANT_ACCESS, fn (User $user, ?Service $service = null): bool => self::canGrant($user, $service));
+        Gate::define(self::MANAGE_AVATARS, fn (User $user, ?User $target = null): bool => self::canManageAvatar($user, $target));
         Gate::define(self::MANAGE_INVITATION, fn (User $user, AccountInvitation $invitation): bool => self::canManageInvitation($user, $invitation));
         Gate::define(self::OFFER_SERVICE, fn (User $user, Service $service): bool => self::canOfferService($user, $service));
     }
@@ -137,6 +146,19 @@ final class Permissions
         return $service === null
             ? Service::query()->where('moderators_may_grant', true)->exists()
             : $service->moderators_may_grant;
+    }
+
+    /**
+     * Without a person: whether the actor may manage avatars at all (admins, level 2). With one: the
+     * same persons as canManage() (never admins, themselves or the same or a higher level for moderators).
+     */
+    public static function canManageAvatar(?User $actor, ?User $target = null): bool
+    {
+        if (! self::reaches($actor, ModeratorLevel::Manage)) {
+            return false;
+        }
+
+        return $target === null || self::canManage($actor, $target);
     }
 
     /**

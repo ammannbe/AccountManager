@@ -30,6 +30,9 @@
                     <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14 21 3"/></svg>
                 </a>
             @endif
+            <a href="{{ route('profile') }}" class="icon-button" title="{{ __('Profile') }}" aria-label="{{ __('Profile') }}">
+                <x-avatar :user="auth()->user()" size="size-8" class="text-xs" />
+            </a>
             <form method="POST" action="{{ route('logout') }}">
                 @csrf
                 <button type="submit" class="icon-button" title="{{ __('Log out') }}" aria-label="{{ __('Log out') }}">

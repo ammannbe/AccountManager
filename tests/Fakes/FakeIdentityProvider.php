@@ -118,4 +118,34 @@ class FakeIdentityProvider implements IdentityProvider
     {
         $this->loginCodes[] = $userId;
     }
+
+    /** @var array<string, string> Profile pictures (JPEG bytes) by user id. */
+    public array $pictures = [];
+
+    /** @var list<string> "set <id>" / "remove <id>" in order. */
+    public array $pictureCalls = [];
+
+    public bool $failPictures = false;
+
+    public function setProfilePicture(string $userId, string $jpeg): void
+    {
+        $this->pictureCalls[] = "set {$userId}";
+
+        if ($this->failPictures) {
+            throw new IdentityProviderException('Picture failed.');
+        }
+
+        $this->pictures[$userId] = $jpeg;
+    }
+
+    public function removeProfilePicture(string $userId): void
+    {
+        $this->pictureCalls[] = "remove {$userId}";
+
+        if ($this->failPictures) {
+            throw new IdentityProviderException('Picture failed.');
+        }
+
+        unset($this->pictures[$userId]);
+    }
 }
