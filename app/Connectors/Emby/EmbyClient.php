@@ -202,6 +202,51 @@ class EmbyClient
     }
 
     /**
+     * POST /Users/{id}/Images/Primary: Emby expects the image Base64 encoded in the body with the image
+     * type as Content-Type (open MediaBrowser source ImageService.PostImage: Convert.FromBase64String;
+     * dev.emby.media: "must be base64 encoded"). The picture is never part of an error message.
+     */
+    public function setPrimaryImage(string $id, string $jpeg): void
+    {
+        $path = 'Users/'.$this->id($id).'/Images/Primary';
+
+        $this->check($this->attempt('post', $path, fn (PendingRequest $request) => $request->withBody(base64_encode($jpeg), 'image/jpeg')->post($path), sensitive: true), 'post', $path, sensitive: true);
+    }
+
+    /**
+     * DELETE /Users/{id}/Images/Primary; false if the user or the picture does not exist.
+     */
+    public function deletePrimaryImage(string $id): bool
+    {
+        $path = 'Users/'.$this->id($id).'/Images/Primary';
+
+        return $this->check($this->attempt('delete', $path, fn (PendingRequest $request) => $request->delete($path)), 'delete', $path, allowMissing: true) !== null;
+    }
+
+    /**
+     * GET /Users/{id}/Images/Primary → the raw image (as stored by Emby), null when there is none (404).
+     * Larger answers than $maxBytes are refused.
+     */
+    public function primaryImage(string $id, int $maxBytes): ?string
+    {
+        $path = 'Users/'.$this->id($id).'/Images/Primary';
+
+        $response = $this->check($this->attempt('get', $path, fn (PendingRequest $request) => $request->accept('image/*')->get($path), sensitive: true), 'get', $path, allowMissing: true, sensitive: true);
+
+        if ($response === null) {
+            return null;
+        }
+
+        $body = $response->body();
+
+        if (strlen($body) > $maxBytes) {
+            throw ConnectorException::permanent("The Emby picture of user {$id} is larger than allowed.");
+        }
+
+        return $body === '' ? null : $body;
+    }
+
+    /**
      * Emby ids are GUIDs (32 hex characters, sometimes with dashes) or numbers: nothing else goes
      * into a path.
      */
@@ -225,13 +270,28 @@ class EmbyClient
      */
     private function send(string $method, string $path, #[SensitiveParameter] array $data = [], bool $allowMissing = false, bool $sensitive = false): ?Response
     {
+        $response = $this->attempt($method, $path, fn (PendingRequest $request) => $request->{$method}($path, $data), $sensitive);
+
+        return $this->check($response, $method, $path, $allowMissing, $sensitive);
+    }
+
+    /**
+     * @param  callable(PendingRequest): Response  $call
+     */
+    private function attempt(string $method, string $path, callable $call, bool $sensitive = false): Response
+    {
         try {
-            $response = $this->request()->{$method}($path, $data);
+            return $call($this->request());
         } catch (ConnectionException $exception) {
             throw new ConnectorException('Emby is not reachable: '.($sensitive ? 'connection failed' : $exception->getMessage()), previous: $sensitive ? null : $exception);
         }
+    }
 
-        /** @var Response $response */
+    /**
+     * @return ($allowMissing is true ? Response|null : Response)
+     */
+    private function check(Response $response, string $method, string $path, bool $allowMissing = false, bool $sensitive = false): ?Response
+    {
         if ($response->successful()) {
             return $response;
         }
