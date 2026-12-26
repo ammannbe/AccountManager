@@ -20,6 +20,9 @@ class PersonImportResult
     /** @var list<array{service_user: ServiceUser, reason: string}> */
     public array $skipped = [];
 
+    /** @var list<array{service_user: ServiceUser, message: string}> new persons without a username (taken, not allowed, names unknown) */
+    public array $withoutUsername = [];
+
     public function __construct(public readonly bool $dryRun) {}
 
     public function create(ServiceUser $serviceUser, ?User $user, ?string $email): void
@@ -30,6 +33,24 @@ class PersonImportResult
     public function assign(ServiceUser $serviceUser, ?User $user, ?string $email): void
     {
         $this->assigned[] = ['service_user' => $serviceUser, 'user' => $user, 'email' => $email];
+    }
+
+    public function withoutUsername(ServiceUser $serviceUser, string $message): void
+    {
+        $this->withoutUsername[] = ['service_user' => $serviceUser, 'message' => $message];
+    }
+
+    /**
+     * Lines for the panel and the console: why new persons got no username.
+     *
+     * @return list<string>
+     */
+    public function usernameLines(int $limit = 5): array
+    {
+        return array_map(
+            fn (array $item): string => "{$item['service_user']->label()}: {$item['message']}",
+            array_slice($this->withoutUsername, 0, $limit),
+        );
     }
 
     public function skip(ServiceUser $serviceUser, string $reason): void

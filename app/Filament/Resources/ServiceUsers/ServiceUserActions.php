@@ -251,7 +251,7 @@ class ServiceUserActions
             ->icon(Heroicon::OutlinedArrowUpTray)
             ->color('gray')
             ->authorize(self::mayManage(...))
-            ->modalDescription(__('Columns :columns (from «Export CSV»). Only service, external_id, person_email and person_name are read; empty person columns leave a line unchanged. With an error nothing is changed.', ['columns' => implode(', ', PersonRegisterCsv::COLUMNS)]))
+            ->modalDescription(__('Columns :columns (from «Export CSV»). Only service, external_id, person_email and person_name are read, for new persons also the optional :optional (the username only from admins); empty person columns leave a line unchanged. With an error nothing is changed.', ['columns' => implode(', ', PersonRegisterCsv::COLUMNS), 'optional' => implode(', ', PersonRegisterCsv::OPTIONAL_COLUMNS)]))
             ->schema([
                 FileUpload::make('file')
                     ->label(__('CSV file'))
@@ -317,6 +317,10 @@ class ServiceUserActions
             $lines[] = e("{$skipped['service_user']->label()}: {$skipped['reason']}");
         }
 
+        foreach ($result->usernameLines() as $line) {
+            $lines[] = e(__('Without username').' – '.$line);
+        }
+
         return new HtmlString(implode('<br>', $lines));
     }
 
@@ -324,11 +328,14 @@ class ServiceUserActions
     {
         Notification::make()
             ->title($result->summary())
-            ->body(new HtmlString(implode('<br>', array_map(
-                fn (array $skipped): string => e("{$skipped['service_user']->label()}: {$skipped['reason']}"),
-                array_slice($result->skipped, 0, 5),
-            ))))
-            ->status($result->skipped === [] ? 'success' : 'warning')
+            ->body(new HtmlString(implode('<br>', [
+                ...array_map(
+                    fn (array $skipped): string => e("{$skipped['service_user']->label()}: {$skipped['reason']}"),
+                    array_slice($result->skipped, 0, 5),
+                ),
+                ...array_map(fn (string $line): string => e(__('Without username').' – '.$line), $result->usernameLines()),
+            ])))
+            ->status($result->skipped === [] && $result->withoutUsername === [] ? 'success' : 'warning')
             ->send();
     }
 
@@ -336,7 +343,7 @@ class ServiceUserActions
     {
         Notification::make()
             ->title($result->summary())
-            ->body(new HtmlString(implode('<br>', array_map(e(...), array_slice($result->errorLines(), 0, 15)))))
+            ->body(new HtmlString(implode('<br>', array_map(e(...), [...array_slice($result->errorLines(), 0, 15), ...array_slice($result->notes, 0, 10)]))))
             ->status($result->errors !== [] ? 'danger' : ($result->dryRun ? 'info' : 'success'))
             ->when($result->errors !== [], fn (Notification $notification) => $notification->persistent())
             ->send();

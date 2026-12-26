@@ -62,10 +62,19 @@ class PocketIdProvider implements IdentityProvider
         return array_map($this->toUser(...), $this->paginate($this->path('/users')));
     }
 
-    public function createUser(string $email, string $name, ?string $locale = null): IdentityUser
+    public function createUser(string $email, string $name, ?string $locale = null, ?string $username = null): IdentityUser
     {
-        $response = $this->send('post', $this->path('/users'), [
-            'username' => $this->uniqueUsername($email),
+        if ($username !== null) {
+            // Exactly this username: a taken one fails instead of getting a suffix.
+            $username = mb_strtolower(trim($username));
+
+            if ($this->usernameOwner($username) !== null) {
+                throw IdentityProviderException::usernameTaken($username);
+            }
+        }
+
+        $response = $this->sendWithUsername('post', $this->path('/users'), $username, [
+            'username' => $username ?? $this->uniqueUsername($email),
             'email' => $email,
             'emailVerified' => true,
             ...$this->names($name, $email),
@@ -76,13 +85,22 @@ class PocketIdProvider implements IdentityProvider
         return $this->toUser((array) $response->json());
     }
 
-    public function updateUser(string $userId, string $name, ?string $email = null): void
+    public function updateUser(string $userId, string $name, ?string $email = null, ?string $username = null): void
     {
         $current = (array) $this->send('get', $this->path("/users/{$userId}"))->json();
 
+        if ($username !== null) {
+            $username = mb_strtolower(trim($username));
+            $owner = $username === mb_strtolower((string) ($current['username'] ?? '')) ? null : $this->usernameOwner($username);
+
+            if ($owner !== null && $owner !== $userId) {
+                throw IdentityProviderException::usernameTaken($username);
+            }
+        }
+
         // The update replaces the whole user: everything not changed here is sent back as it is.
-        $this->send('put', $this->path("/users/{$userId}"), [
-            'username' => $current['username'] ?? '',
+        $this->sendWithUsername('put', $this->path("/users/{$userId}"), $username, [
+            'username' => $username ?? ($current['username'] ?? ''),
             'email' => $email ?? ($current['email'] ?? null),
             'emailVerified' => $email !== null ? true : (bool) ($current['emailVerified'] ?? false),
             ...$this->names($name, $email ?? (string) ($current['email'] ?? '')),
@@ -151,6 +169,42 @@ class PocketIdProvider implements IdentityProvider
         }
 
         return $ids;
+    }
+
+    /**
+     * Id of the user with the username (case-insensitive), null when nobody has it.
+     */
+    private function usernameOwner(string $username): ?string
+    {
+        foreach ($this->paginate($this->path('/users')) as $user) {
+            if (mb_strtolower((string) ($user['username'] ?? '')) === $username) {
+                return (string) $user['id'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Like send(); a rejected request with an explicit username that names the username (Pocket ID
+     * answers a taken one with a 4xx error, e.g. after a race with another admin) gets the clear message.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function sendWithUsername(string $method, string $path, ?string $username, array $data): Response
+    {
+        try {
+            return $this->send($method, $path, $data);
+        } catch (IdentityProviderException $exception) {
+            $previous = $exception->getPrevious();
+            $response = $previous instanceof RequestException ? $previous->response : null;
+
+            if ($username !== null && $response !== null && $response->clientError() && str_contains(mb_strtolower($response->body()), 'username')) {
+                throw IdentityProviderException::usernameTaken($username);
+            }
+
+            throw $exception;
+        }
     }
 
     private function uniqueUsername(string $email): string
@@ -246,6 +300,7 @@ class PocketIdProvider implements IdentityProvider
             name: (string) (($user['displayName'] ?? '') ?: trim(($user['firstName'] ?? '').' '.($user['lastName'] ?? ''))),
             disabled: (bool) ($user['disabled'] ?? false),
             groups: array_values(array_map('strval', array_filter(array_column((array) ($user['userGroups'] ?? []), 'name')))),
+            username: isset($user['username']) ? (string) $user['username'] : null,
         );
     }
 

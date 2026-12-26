@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Accounts\UsernameGenerator;
 use App\Audit\Audit;
 use App\Auth\Permissions;
 use App\Connectors\Connectors;
@@ -17,6 +18,7 @@ use Filament\Panel;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -27,8 +29,11 @@ use Illuminate\Notifications\Notifiable;
  * @property int|null $quitto_customer_id Customer in Quitto (set only through App\Quitto\QuittoCustomers, not fillable)
  * @property string|null $email Null for listed persons: no login, no identity, no mail (never assume an address)
  * @property ModeratorLevel|null $moderator_level Cumulative moderator level (not fillable; admins have none, App\Auth\Permissions)
+ * @property string|null $first_name Optional for existing persons, required in the form for new ones
+ * @property string|null $last_name All tokens of the last name ("van der Berg")
+ * @property string|null $username "vorname.nachname", lower case, unique; not fillable, only admins override it (UsernameGenerator)
  */
-#[Fillable(['name', 'email', 'password', 'billing_name', 'billing_street', 'billing_postal_code', 'billing_city', 'billing_country'])]
+#[Fillable(['name', 'first_name', 'last_name', 'email', 'password', 'billing_name', 'billing_street', 'billing_postal_code', 'billing_city', 'billing_country'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable implements FilamentUser
 {
@@ -41,6 +46,12 @@ class User extends Authenticatable implements FilamentUser
     protected $attributes = [
         'is_admin' => false,
     ];
+
+    /**
+     * Where a new username came from, for the audit log (generated, admin, import, csv, backfill);
+     * not stored. Set it before save() when the username changes.
+     */
+    public ?string $usernameSource = null;
 
     /**
      * Choice of the admin for this deletion (not stored): sent to the apps with user.deleted; null
@@ -57,6 +68,8 @@ class User extends Authenticatable implements FilamentUser
             }
 
             self::guardRoles($user);
+            self::normalizeNames($user);
+            self::guardUsername($user);
         });
 
         static::deleting(function (User $user): void {
@@ -83,6 +96,7 @@ class User extends Authenticatable implements FilamentUser
             }
 
             self::auditRoles($user);
+            self::auditNames($user);
         });
 
         // Persons an admin or moderator creates or deletes (not self-registrations).
@@ -108,6 +122,97 @@ class User extends Authenticatable implements FilamentUser
                 'to' => $user->moderator_level?->value,
             ]);
         }
+    }
+
+    /**
+     * Keeps the display name consistent in one place: with first and last name, `name` is always
+     * "first last". A direct change of only `name` (profile, legacy code) wins: the parts follow it
+     * when it has exactly two tokens, otherwise they are cleared (the person shows «Name incomplete»).
+     */
+    private static function normalizeNames(User $user): void
+    {
+        foreach (['first_name', 'last_name'] as $field) {
+            $value = $user->getAttribute($field);
+            $value = is_string($value) ? (string) preg_replace('/\s+/u', ' ', trim($value)) : null;
+            $user->setAttribute($field, $value === '' ? null : $value);
+        }
+
+        $partsChanged = ! $user->exists || $user->isDirty(['first_name', 'last_name']);
+
+        if (! $partsChanged && $user->isDirty('name') && $user->hasCompleteName()) {
+            [$first, $last] = UsernameGenerator::split($user->name) ?? [null, null];
+            $user->first_name = $first;
+            $user->last_name = $last;
+        }
+
+        if ($user->hasCompleteName()) {
+            $user->name = $user->first_name.' '.$user->last_name;
+        }
+    }
+
+    /**
+     * Only admins (or the console) set or change a username, also with a crafted request; a person a
+     * moderator creates gets exactly the generated one.
+     */
+    private static function guardUsername(User $user): void
+    {
+        if (! $user->isDirty('username') || ($user->username === null && ! $user->exists)) {
+            return;
+        }
+
+        $actor = Permissions::actor();
+
+        if ($actor === null || Permissions::isAdmin($actor)) {
+            return;
+        }
+
+        $generated = app(UsernameGenerator::class)->generate($user->first_name, $user->last_name);
+
+        if ($user->exists || $user->username !== $generated) {
+            throw new AuthorizationException(__('Only admins set or change usernames.'));
+        }
+    }
+
+    /**
+     * Username changes are always logged (also the console and the backfill); name changes only by
+     * staff (not the person in the profile). No values but the usernames.
+     */
+    private static function auditNames(User $user): void
+    {
+        $created = $user->wasRecentlyCreated;
+
+        if ($user->wasChanged('username') || ($created && $user->username !== null)) {
+            app(Audit::class)->record(AuditAction::UsernameChanged, $user, [
+                'from' => $created ? null : $user->getOriginal('username'),
+                'to' => $user->username,
+                'source' => $user->usernameSource ?? (Permissions::isAdmin() ? 'admin' : 'generated'),
+            ]);
+            $user->usernameSource = null;
+        }
+
+        $fields = array_values(array_filter(['name', 'first_name', 'last_name'], fn (string $field): bool => $user->wasChanged($field)));
+
+        if (! $created && $fields !== []) {
+            app(Audit::class)->recordByStaff(AuditAction::NameChanged, $user, ['fields' => implode(',', $fields)], except: $user);
+        }
+    }
+
+    /**
+     * Stored in lower case, so the unique index is case-insensitive on every database.
+     *
+     * @return Attribute<string|null, string|null>
+     */
+    protected function username(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value): ?string => $value === null || trim($value) === '' ? null : mb_strtolower(trim($value)));
+    }
+
+    /**
+     * Both first and last name are set (otherwise the panel shows «Name incomplete»).
+     */
+    public function hasCompleteName(): bool
+    {
+        return filled($this->first_name) && filled($this->last_name);
     }
 
     /**

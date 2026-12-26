@@ -225,7 +225,7 @@ class ModeratorPermissionsTest extends TestCase
         Livewire::test(CreateUser::class)
             ->set('data.is_admin', true)
             ->set('data.moderator_level', 2)
-            ->fillForm(['name' => 'Test New', 'email' => 'new@example.test'])
+            ->fillForm(['first_name' => 'Test', 'last_name' => 'New', 'email' => 'new@example.test'])
             ->call('create')
             ->assertHasNoFormErrors();
 

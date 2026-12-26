@@ -145,7 +145,7 @@ class PersonWithoutEmailTest extends TestCase
         $this->actingAs(User::factory()->admin()->create());
 
         Livewire::test(CreateUser::class)
-            ->fillForm(['name' => 'Test Listed', 'email' => null, 'is_admin' => false])
+            ->fillForm(['first_name' => 'Test', 'last_name' => 'Listed', 'email' => null, 'is_admin' => false])
             ->call('create')
             ->assertHasNoFormErrors();
 
@@ -154,7 +154,7 @@ class PersonWithoutEmailTest extends TestCase
         $this->assertNull($person->oidc_sub);
 
         Livewire::test(CreateUser::class)
-            ->fillForm(['name' => 'Test Admin Two', 'email' => null, 'is_admin' => true])
+            ->fillForm(['first_name' => 'Test', 'last_name' => 'Admin Two', 'email' => null, 'is_admin' => true])
             ->call('create')
             ->assertHasFormErrors(['email' => 'required']);
 

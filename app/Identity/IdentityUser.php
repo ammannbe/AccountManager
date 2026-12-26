@@ -16,5 +16,6 @@ final readonly class IdentityUser
         public string $name,
         public bool $disabled = false,
         public array $groups = [],
+        public ?string $username = null,
     ) {}
 }

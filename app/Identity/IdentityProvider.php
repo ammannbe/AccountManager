@@ -21,15 +21,22 @@ interface IdentityProvider
     public function users(): array;
 
     /**
-     * Creates a user with a verified e-mail address (the AccountManager verified it).
+     * Creates a user with a verified e-mail address (the AccountManager verified it). With a username
+     * exactly that one is used (no suffix; taken → IdentityProviderException), without one the
+     * provider derives it from the address (self-registration, legacy persons).
+     *
+     * @throws IdentityProviderException also when the given username is taken
      */
-    public function createUser(string $email, string $name, ?string $locale = null): IdentityUser;
+    public function createUser(string $email, string $name, ?string $locale = null, ?string $username = null): IdentityUser;
 
     /**
      * Updates the profile of a user. A given e-mail address is set as verified (the AccountManager
-     * verified it); without one, the address and its verification stay as they are.
+     * verified it); without one, the address and its verification stay as they are. A given username
+     * replaces the current one (admins only; taken by another user → IdentityProviderException).
+     *
+     * @throws IdentityProviderException also when the given username is taken
      */
-    public function updateUser(string $userId, string $name, ?string $email = null): void;
+    public function updateUser(string $userId, string $name, ?string $email = null, ?string $username = null): void;
 
     /**
      * Sets the managed groups of a user to $groups; groups outside $managed stay untouched.
