@@ -211,6 +211,7 @@ Ziel: Ein Haushalt (z. B. «Familie Muster») teilt app-übergreifend Inhalte, z
 - Beide per OIDC an Pocket ID, Zugang nur mit Gruppe (`svc-nextcloud`, `svc-forgejo`), keine Selbstregistrierung.
 - Nextcloud: App `user_oidc`. Forgejo: OAuth2-Authentifizierungsquelle. Wie sich dort die Anmeldung auf eine Gruppe einschränken lässt und wie bestehende Accounts verknüpft werden, ist vor der Umsetzung zu prüfen.
 - **Geprüft (Phase 9):** Kein eigener Konnektor, Standard `oidc-group`: Pocket ID lässt pro Client nur die erlaubten Gruppen zu; Nextcloud prüft zusätzlich mit `--group-restrict-login-to-whitelist`, Forgejo mit «Required claim» `groups` = `svc-forgejo`. Benutzer-ID in Nextcloud aus `sub` oder einem Custom Claim, nicht aus `preferred_username` (Übernahme fremder Konten möglich); Forgejo verknüpft bestehende Konten mit `ACCOUNT_LINKING = login`. Gesperrt wird nur beim nächsten Login; laufende Sitzungen, App-Passwörter (Nextcloud) sowie SSH und Tokens (Forgejo) laufen weiter, sofortige Sperre von Hand in der App. Anleitung: [`docs/nextcloud-forgejo.md`](nextcloud-forgejo.md).
+- **Benutzername im Dienst:** Pro OIDC-Dienst einstellbar («Nicht anzeigen» oder «Benutzername im Konto»): verwendet der Dienst den Pocket-ID-Benutzernamen als Benutzer-ID (z. B. Forgejo mit `USERNAME = nickname`), zeigen Portal und Panel ihn an (nur berechnet, ein eingetragener «Benutzername im Dienst» hat Vorrang); Nextcloud mit `sub` bleibt aus.
 
 ## 6. Änderungen in den Apps
 

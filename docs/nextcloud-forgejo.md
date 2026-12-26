@@ -190,3 +190,33 @@ Grenzen (wichtig):
 Möglicher Ausbau (nicht umgesetzt): eigene Konnektoren, die über die Provisioning-API von Nextcloud
 (`PUT /ocs/v1.php/cloud/users/{id}/disable|enable`) bzw. die Admin-API von Forgejo
 (`PATCH /api/v1/admin/users/{name}` mit `prohibit_login`) beim Sperren sofort deaktivieren.
+
+## 7. Benutzername im Portal anzeigen
+
+Bei OIDC-Diensten legt das Konto das Konto im Dienst nicht selbst an, kennt also dessen
+Benutzernamen nicht. Mit der Einstellung «Benutzername im Dienst» (Dienst → Konnektor, nur bei
+«Nur Gruppe beim Anmeldedienst», gespeichert in `connector_config.service_username`) zeigt es ihn
+trotzdem an:
+
+- «Nicht anzeigen» (Standard): wie bisher; nur ein beim Zugang von Hand eingetragener
+  «Benutzername im Dienst» erscheint.
+- «Benutzername im Konto (Pocket ID)»: Portal («Meine Dienste», `Benutzername: …`) und Panel
+  (Personenseite → Dienste, mit dem Hinweis «Benutzername im Konto») zeigen den Benutzernamen der
+  Person (`vorname.nachname`). Er wird nur angezeigt, nicht gespeichert und nirgends hingeschickt.
+  Ein beim Zugang eingetragener Benutzername hat immer Vorrang; Personen ohne Benutzernamen sehen
+  nichts.
+
+**Forgejo:** Mit `USERNAME = nickname` (Abschnitt 5) übernimmt Forgejo den Namen aus dem Claim
+`nickname`, den Pocket ID nach unserem Stand aus dem Benutzernamen füllt (nicht gegen die
+installierte Version geprüft) → «Benutzername im Konto» wählen. Vorher mit einem Testkonto prüfen,
+dass der Forgejo-Name dem Benutzernamen auf der Personenseite entspricht.
+Forgejo setzt den Namen nur beim ersten Login; ändert ein Admin den Benutzernamen danach oder hat
+jemand schon vorher ein Forgejo-Konto (Verknüpfung mit `ACCOUNT_LINKING = login`), stimmt die
+Anzeige nicht mehr: dann beim Zugang den tatsächlichen Namen als «Benutzername im Dienst» eintragen.
+
+**Nextcloud:** bleibt auf «Nicht anzeigen». Mit `--mapping-uid="sub"` ist die Nextcloud-Benutzer-ID
+die Pocket-ID-User-ID (UUID), nicht der Benutzername. Die Zuordnung (`--mapping-uid`) in einer
+laufenden Nextcloud zu ändern, legt beim nächsten Login **neue** Konten an (die bisherigen Daten
+bleiben im alten Konto); also nicht nur für die Anzeige umstellen. Bei bestehenden Konten mit dem
+Custom Claim `nextcloud_username` (Abschnitt 4) kennt nur Pocket ID diesen Wert: bei Bedarf beim
+Zugang den Wert als «Benutzername im Dienst» von Hand eintragen.
