@@ -4,8 +4,13 @@ namespace App\Filament\Resources\Users;
 
 use App\Auth\Permissions;
 use App\Avatars\Avatars;
+use App\Avatars\EmbyAvatarImport;
 use App\Avatars\InvalidAvatar;
+use App\Connectors\ConnectorException;
+use App\Connectors\EmbyConnector;
+use App\Enums\AccountStatus;
 use App\Enums\AvatarSource;
+use App\Models\ServiceAccount;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -16,7 +21,8 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 /**
  * Avatar actions on the person page (App\Avatars\Avatars): upload (with the person's consent),
- * remove (moderation), redistribute. Each action checks the ability again on the server and is audited.
+ * remove (moderation), redistribute; admins also take over a picture from Emby and confirm the
+ * consent of such a picture. Each action checks the ability again on the server and is audited.
  */
 class AvatarActions
 {
@@ -25,6 +31,8 @@ class AvatarActions
         return ActionGroup::make([
             self::upload(),
             self::redistribute(),
+            self::confirmConsent(),
+            self::importFromEmby(),
             self::remove(),
         ])
             ->label(__('Avatar'))
@@ -125,6 +133,73 @@ class AvatarActions
                     ->title($count === 0 ? __('No service to send the avatar to') : __('Avatar queued for :count target(s)', ['count' => $count]))
                     ->send();
             });
+    }
+
+    public static function confirmConsent(): Action
+    {
+        return Action::make('confirmAvatarConsent')
+            ->label(__('Confirm consent'))
+            ->icon('heroicon-o-check-badge')
+            ->authorize(fn (): bool => Permissions::isAdmin())
+            ->visible(fn (User $record): bool => $record->hasAvatar() && $record->avatar_consent_at === null)
+            ->requiresConfirmation()
+            ->modalHeading(__('Confirm the consent?'))
+            ->modalDescription(__('The person agreed that the picture taken over from Emby is shown in their services. It is then sent to the login provider and the other Emby users.'))
+            ->action(function (User $record): void {
+                Permissions::authorize(Permissions::ADMINISTER);
+
+                app(Avatars::class)->confirmConsent($record);
+
+                Notification::make()->success()->title(__('Consent confirmed'))->body(self::distributionNote($record))->send();
+            });
+    }
+
+    public static function importFromEmby(): Action
+    {
+        return Action::make('importEmbyAvatar')
+            ->label(__('Take over avatar from Emby'))
+            ->icon('heroicon-o-arrow-down-tray')
+            ->authorize(fn (): bool => Permissions::isAdmin())
+            ->visible(fn (User $record): bool => ! $record->hasAvatar() && self::embyAccounts($record) !== [])
+            ->requiresConfirmation()
+            ->modalHeading(__('Take over avatar from Emby?'))
+            ->modalDescription(__('The picture of the person\'s Emby user becomes the avatar. It is marked «taken over, consent open» and only distributed once you confirm the consent.'))
+            ->action(function (User $record): void {
+                Permissions::authorize(Permissions::ADMINISTER);
+
+                $result = ['outcome' => EmbyAvatarImport::NONE, 'message' => (string) __('No Emby user linked.')];
+
+                foreach (self::embyAccounts($record) as $account) {
+                    try {
+                        $result = app(EmbyAvatarImport::class)->import($account);
+                    } catch (ConnectorException $exception) {
+                        $result = ['outcome' => EmbyAvatarImport::INVALID, 'message' => $exception->getMessage()];
+                    }
+
+                    if ($result['outcome'] === EmbyAvatarImport::IMPORTED) {
+                        break;
+                    }
+                }
+
+                Notification::make()
+                    ->title($result['outcome'] === EmbyAvatarImport::IMPORTED ? __('Avatar taken over') : __('No avatar taken over'))
+                    ->body($result['message'])
+                    ->color($result['outcome'] === EmbyAvatarImport::IMPORTED ? 'success' : 'warning')
+                    ->send();
+            });
+    }
+
+    /**
+     * @return list<ServiceAccount>
+     */
+    private static function embyAccounts(User $record): array
+    {
+        return array_values($record->serviceAccounts()->with('service')
+            ->whereNotNull('external_id')
+            ->where('status', '!=', AccountStatus::Requested)
+            ->get()
+            ->filter(fn (ServiceAccount $account): bool => $account->service->connector === EmbyConnector::KEY)
+            ->all());
     }
 
     private static function distributionNote(User $record): string

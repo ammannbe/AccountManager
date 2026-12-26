@@ -7,11 +7,13 @@ use App\Accounts\UsernameGenerator;
 use App\Announcements\Announcements;
 use App\Audit\Audit;
 use App\Avatars\Avatars;
+use App\Avatars\EmbyAvatarImport;
 use App\Billing\Billing;
 use App\Billing\BillingException;
 use App\Connectors\ConnectorException;
 use App\Connectors\Connectors;
 use App\Connectors\Emby\WizarrAdoption;
+use App\Connectors\EmbyConnector;
 use App\Entitlements\Entitlements;
 use App\Enums\AccountStatus;
 use App\Enums\ConnectorRunStatus;
@@ -424,6 +426,35 @@ Artisan::command('avatars:sync {--user= : Only this person (id)} {--dry-run : On
 
     $this->info(($dryRun ? 'Dry run: ' : '')."{$queued} avatar sync(s) ".($dryRun ? 'due.' : 'queued.'));
 })->purpose('Send person avatars to the identity provider and the Emby users where they are missing');
+
+Artisan::command('avatars:import-emby {service : Key of the Emby service} {--dry-run : Only show what would be taken over}', function (EmbyAvatarImport $import, string $service) {
+    $model = Service::query()->where('key', $service)->first();
+
+    if ($model === null || $model->connector !== EmbyConnector::KEY) {
+        $this->error("No Emby service with the key {$service}.");
+
+        return 1;
+    }
+
+    $dryRun = (bool) $this->option('dry-run');
+    $counts = [];
+
+    foreach ($import->candidates($model) as $account) {
+        try {
+            $result = $import->import($account, $dryRun);
+        } catch (ConnectorException $exception) {
+            $result = ['outcome' => 'failed', 'message' => $exception->getMessage()];
+        }
+
+        $counts[$result['outcome']] = ($counts[$result['outcome']] ?? 0) + 1;
+        $this->line("#{$account->user_id}: {$result['outcome']} ({$result['message']})");
+    }
+
+    $summary = collect($counts)->map(fn (int $count, string $outcome): string => "{$outcome} {$count}")->implode(', ');
+    $this->info(($dryRun ? 'Dry run: ' : '').($summary !== '' ? $summary : 'nothing to take over').'. Taken over pictures wait for an admin to confirm the consent.');
+
+    return 0;
+})->purpose('Take over the pictures of Emby users as avatars of persons without one (consent open, not distributed)');
 
 Schedule::command('announcements:publish')->everyMinute()->withoutOverlapping();
 Schedule::command('entitlements:refresh')->everyFifteenMinutes();

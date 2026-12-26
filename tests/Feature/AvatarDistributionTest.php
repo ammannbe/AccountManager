@@ -30,7 +30,7 @@ use Tests\TestCase;
 
 /**
  * Distribution of avatars to Pocket ID (profile picture) and Emby (primary image), the catch-up
- * command, against Http::fake() only.
+ * command and taking pictures over from Emby, against Http::fake() only.
  */
 class AvatarDistributionTest extends TestCase
 {
@@ -256,5 +256,52 @@ class AvatarDistributionTest extends TestCase
             ->expectsOutputToContain('Would remove #'.$this->anna->id.' → Emby')
             ->expectsOutputToContain('Dry run: 1 avatar sync(s) due.')
             ->assertSuccessful();
+    }
+
+    public function test_emby_pictures_are_taken_over_without_consent_and_not_distributed(): void
+    {
+        $account = $this->linkedEmbyAccount();
+        $this->embyImages[$account->external_id] = $this->pngBytes(400, 400);
+        $other = User::factory()->create();
+        $empty = $this->addEmbyUser('ohne-bild');
+        ServiceAccount::factory()->for($other)->for($this->emby)->create(['status' => AccountStatus::Active, 'external_id' => $empty['Id']]);
+
+        $this->command('avatars:import-emby', ['service' => 'emby', '--dry-run' => true])
+            ->expectsOutputToContain('#'.$this->anna->id.': imported')
+            ->expectsOutputToContain('#'.$other->id.': none')
+            ->expectsOutputToContain('Dry run: imported 1, none 1')
+            ->assertSuccessful();
+        $this->assertNull($this->anna->refresh()->avatar_path);
+
+        $this->command('avatars:import-emby', ['service' => 'emby'])->expectsOutputToContain('imported 1, none 1')->assertSuccessful();
+
+        $this->anna->refresh();
+        $this->assertTrue($this->anna->hasAvatar());
+        $this->assertSame(AvatarSource::Emby, $this->anna->avatar_source);
+        $this->assertNull($this->anna->avatar_consent_at);
+        $this->assertSame(0, AvatarSync::query()->count());
+        $this->assertSame([], $this->provider->pictureCalls);
+        $this->assertSame(['service_id' => $this->emby->id, 'service_account_id' => $account->id], AuditLog::query()->where('action', AuditAction::AvatarImported)->sole()->context);
+
+        // Persons with an avatar are not candidates anymore; Emby was only read.
+        $this->command('avatars:import-emby', ['service' => 'emby'])->expectsOutputToContain('none 1')->assertSuccessful();
+        $this->assertSame([], array_filter($this->embyCalls(), fn (string $call): bool => ! str_starts_with($call, 'GET ')));
+
+        // An admin confirms the consent: now it goes out.
+        $this->avatars()->confirmConsent($this->anna);
+        $this->assertSame(['set sub-anna'], $this->provider->pictureCalls);
+        $this->assertSame(1, AuditLog::query()->where('action', AuditAction::AvatarConsentConfirmed)->count());
+
+        $this->command('avatars:import-emby', ['service' => 'unknown'])->assertFailed();
+    }
+
+    public function test_an_invalid_emby_picture_is_not_taken_over(): void
+    {
+        $account = $this->linkedEmbyAccount();
+        $this->embyImages[$account->external_id] = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+
+        $this->command('avatars:import-emby', ['service' => 'emby'])->expectsOutputToContain('invalid 1')->assertSuccessful();
+
+        $this->assertNull($this->anna->refresh()->avatar_path);
     }
 }

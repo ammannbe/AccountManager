@@ -4,12 +4,17 @@ namespace Tests\Feature;
 
 use App\Auth\Permissions;
 use App\Avatars\Avatars;
+use App\Connectors\EmbyConnector;
+use App\Enums\AccountStatus;
 use App\Enums\AuditAction;
 use App\Enums\AvatarSource;
 use App\Enums\ModeratorLevel;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\AuditLog;
+use App\Models\AvatarSync;
+use App\Models\Service;
+use App\Models\ServiceAccount;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -116,6 +121,8 @@ class AvatarAdminTest extends TestCase
 
         $this->page($this->person)
             ->assertActionVisible('redistributeAvatar')
+            ->assertActionHidden('confirmAvatarConsent')
+            ->assertActionHidden('importEmbyAvatar')
             ->callAction('redistributeAvatar')
             ->assertNotified('Avatar queued for 1 target(s)');
 
@@ -157,6 +164,50 @@ class AvatarAdminTest extends TestCase
         $this->actingAs($this->level1);
 
         $this->get(EditUser::getUrl(['record' => $this->person]))->assertForbidden();
+    }
+
+    public function test_only_admins_take_over_from_emby_and_confirm_the_consent(): void
+    {
+        $emby = Service::factory()->create([
+            'key' => 'emby',
+            'access_group' => null,
+            'connector' => EmbyConnector::KEY,
+            'connector_config' => ['base_url' => self::EMBY_URL, 'api_key' => 'emby-key', 'template_user' => '0_VORLAGE'],
+        ]);
+        $embyUser = $this->addEmbyUser('test.person');
+        $this->embyImages[$embyUser['Id']] = $this->pngBytes(256, 256);
+        ServiceAccount::factory()->for($this->person)->for($emby)->create(['status' => AccountStatus::Active, 'external_id' => $embyUser['Id']]);
+
+        $this->actingAs($this->level2);
+        $this->page($this->person)->assertActionHidden('importEmbyAvatar');
+        $this->page($this->person)->call('mountAction', 'importEmbyAvatar')->call('callMountedAction');
+        $this->assertFalse($this->person->refresh()->hasAvatar());
+
+        $this->actingAs($this->admin);
+        $this->page($this->person)->callAction('importEmbyAvatar')->assertNotified('Avatar taken over');
+
+        $this->person->refresh();
+        $this->assertSame(AvatarSource::Emby, $this->person->avatar_source);
+        $this->assertNull($this->person->avatar_consent_at);
+        $this->assertSame(0, AvatarSync::query()->count());
+
+        $this->page($this->person)
+            ->assertSee('consent open (not distributed)')
+            ->assertActionHidden('redistributeAvatar')
+            ->assertActionVisible('confirmAvatarConsent');
+
+        $this->actingAs($this->level2);
+        $this->page($this->person)->assertActionHidden('confirmAvatarConsent');
+        $this->page($this->person)->call('mountAction', 'confirmAvatarConsent')->call('callMountedAction');
+        $this->assertNull($this->person->refresh()->avatar_consent_at);
+
+        $this->actingAs($this->admin);
+        $this->page($this->person)->callAction('confirmAvatarConsent')->assertNotified('Consent confirmed');
+
+        $this->assertNotNull($this->person->refresh()->avatar_consent_at);
+        $this->assertSame(['set sub-person'], $this->provider->pictureCalls);
+        // The other Emby user (here the same one it came from) gets it as well.
+        $this->assertSame(2, AvatarSync::query()->count());
     }
 
     public function test_the_list_and_the_person_page_show_the_avatar_or_the_initials(): void
