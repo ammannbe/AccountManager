@@ -15,7 +15,7 @@ class QuittoCustomers
 
     /**
      * Customers that fit the user: the one with the user's external_ref, otherwise those with the
-     * user's email address. Each with how it matched and the user it is linked to already (if any).
+     * user's email address (if any). Each with how it matched and the user it is linked to already (if any).
      *
      * @return list<array{customer: array<string, mixed>, match: 'external_ref'|'email', linked_user_id: int|null}>
      */
@@ -24,7 +24,8 @@ class QuittoCustomers
         $customers = $this->client->customers(['external_ref' => $this->quitto->externalRef($user)]);
         $match = 'external_ref';
 
-        if ($customers === []) {
+        // Persons without an address are only found by the external_ref.
+        if ($customers === [] && $user->hasEmail()) {
             $customers = $this->client->customers(['email' => $user->email]);
             $match = 'email';
         }
@@ -123,7 +124,7 @@ class QuittoCustomers
         $other = User::query()->where('quitto_customer_id', $customerId)->whereKeyNot($user->getKey())->first();
 
         if ($other !== null) {
-            throw new QuittoException(__('The Quitto customer :id is linked to :email already.', ['id' => $customerId, 'email' => $other->email]));
+            throw new QuittoException(__('The Quitto customer :id is linked to :email already.', ['id' => $customerId, 'email' => $other->adminLabel()]));
         }
 
         DB::transaction(function () use ($user, $customerId): void {

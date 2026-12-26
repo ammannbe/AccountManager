@@ -18,7 +18,7 @@ class UsersTable
             ->defaultSort('name')
             ->columns([
                 TextColumn::make('name')->label(__('Name'))->searchable()->sortable(),
-                TextColumn::make('email')->label(__('Email'))->searchable(),
+                TextColumn::make('email')->label(__('Email'))->searchable()->placeholder(__('no email address')),
                 TextColumn::make('serviceAccounts.service.name')->label(__('Services'))->badge(),
                 IconColumn::make('oidc_sub')->label(__('Linked'))->boolean()->getStateUsing(fn ($record): bool => $record->oidc_sub !== null),
                 IconColumn::make('is_admin')->label(__('Admin'))->boolean(),

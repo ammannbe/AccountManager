@@ -7,11 +7,13 @@ use App\Billing\BillingConfig;
 use App\Entitlements\Entitlements;
 use App\Models\User;
 use App\Rules\QrBillText;
+use Closure;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 
 class UserForm
@@ -22,13 +24,28 @@ class UserForm
             ->columns(2)
             ->components([
                 TextInput::make('name')->label(__('Name'))->required()->maxLength(255),
-                TextInput::make('email')->label(__('Email'))->email()->required()->maxLength(255)->unique(ignoreRecord: true),
+                // Optional: without an address the person is only listed (no login, no identity, no mail).
+                TextInput::make('email')
+                    ->label(__('Email'))
+                    ->email()
+                    ->maxLength(255)
+                    ->unique(ignoreRecord: true)
+                    // Admins need an address (emergency login); an address is never removed here.
+                    ->required(fn (Get $get, ?User $record): bool => (bool) $get('is_admin') || $record?->hasEmail() === true)
+                    ->helperText(fn (?User $record): ?string => $record?->hasEmail() ? null : (string) __('Optional. Without an address the person is only listed: no login, only services without an email requirement. Admins need one.')),
                 TextInput::make('oidc_sub')
                     ->label(__('Identity provider ID'))
                     ->helperText(__('Set by the registration or the import; only change it by hand in the reduced mode.'))
                     ->maxLength(255)
                     ->unique(ignoreRecord: true),
-                Toggle::make('is_admin')->label(__('Admin')),
+                Toggle::make('is_admin')
+                    ->label(__('Admin'))
+                    ->live()
+                    ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                        if ($value && blank($get('email'))) {
+                            $fail(__('Admins need an email address.'));
+                        }
+                    }),
                 Section::make(__('Billing address'))
                     ->description(__('For the invoices and the payment slip; the user can also change it in the profile.'))
                     ->visible(fn (): bool => app(BillingConfig::class)->available())

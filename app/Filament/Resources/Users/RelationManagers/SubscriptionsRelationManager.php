@@ -83,7 +83,7 @@ class SubscriptionsRelationManager extends RelationManager
                     ->label(__('Suspend'))
                     ->icon('heroicon-o-no-symbol')
                     ->color('danger')
-                    ->modalDescription(__('The user gets the reason by mail; the apps get the new entitlements.'))
+                    ->modalDescription(fn (): string => $this->ownerHasEmail() ? __('The user gets the reason by mail; the apps get the new entitlements.') : __('The person has no email address and gets no mail; the apps get the new entitlements.'))
                     ->schema([
                         Textarea::make('reason')->label(__('Reason'))->required()->maxLength(1000),
                     ])
@@ -93,7 +93,7 @@ class SubscriptionsRelationManager extends RelationManager
                     ->label(__('Reactivate'))
                     ->icon('heroicon-o-arrow-uturn-left')
                     ->color('success')
-                    ->modalDescription(__('The user gets a mail that the plan is active again.'))
+                    ->modalDescription(fn (): string => $this->ownerHasEmail() ? __('The user gets a mail that the plan is active again.') : __('The person has no email address and gets no mail.'))
                     ->schema([
                         Textarea::make('message')->label(__('Message (optional)'))->maxLength(1000),
                     ])
@@ -109,5 +109,12 @@ class SubscriptionsRelationManager extends RelationManager
         $user = Auth::user();
 
         return $user instanceof User ? $user : null;
+    }
+
+    private function ownerHasEmail(): bool
+    {
+        $owner = $this->getOwnerRecord();
+
+        return $owner instanceof User && $owner->hasEmail();
     }
 }

@@ -63,10 +63,11 @@ class PersonRegister
                     continue;
                 }
 
-                $email = mb_strtolower(trim($serviceUser->email));
+                // Without an address (e.g. Emby) every reported user becomes a person of its own.
+                $email = self::email($serviceUser);
                 $existing = $this->computedMatch($serviceUser);
 
-                if ($existing === null && array_key_exists($email, $planned)) {
+                if ($existing === null && $email !== null && array_key_exists($email, $planned)) {
                     $result->assign($serviceUser, $planned[$email], $email);
 
                     if (! $dryRun && $planned[$email] !== null) {
@@ -83,8 +84,12 @@ class PersonRegister
                         continue;
                     }
 
-                    $person = $dryRun ? null : $this->createPerson($serviceUser->name, $email);
-                    $planned[$email] = $person;
+                    $person = $dryRun ? null : $this->createPerson($serviceUser->name ?? ($email === null ? $serviceUser->external_id : null), $email);
+
+                    if ($email !== null) {
+                        $planned[$email] = $person;
+                    }
+
                     $result->create($serviceUser, $person, $email);
 
                     if ($person !== null) {
@@ -160,8 +165,8 @@ class PersonRegister
             }
         }
 
-        if ($user !== null) {
-            $owner = User::query()->whereRaw('lower(email) = ?', [mb_strtolower($serviceUser->email)])->whereKeyNot($user->getKey())->first();
+        if ($user !== null && ($email = self::email($serviceUser)) !== null) {
+            $owner = User::query()->whereRaw('lower(email) = ?', [$email])->whereKeyNot($user->getKey())->first();
 
             if ($owner !== null) {
                 $conflicts[] = __('The email address :email belongs to :name.', ['email' => $serviceUser->email, 'name' => $owner->name]);
@@ -187,7 +192,8 @@ class PersonRegister
             return null;
         }
 
-        $byEmail = User::query()->whereRaw('lower(email) = ?', [mb_strtolower($serviceUser->email)])->orderBy('id')->first();
+        $email = self::email($serviceUser);
+        $byEmail = $email === null ? null : User::query()->whereRaw('lower(email) = ?', [$email])->orderBy('id')->first();
 
         if ($byEmail !== null) {
             return ['user' => $byEmail, 'reason' => __('same email address')];
@@ -220,16 +226,17 @@ class PersonRegister
     }
 
     /**
-     * Creates a person from reported data: not verified, without identity, password or mail.
+     * Creates a person from reported data: not verified, without identity, password or mail. Without an
+     * address the person is only listed (no login; only services without an email requirement).
      */
-    public function createPerson(?string $name, string $email): User
+    public function createPerson(?string $name, ?string $email): User
     {
-        $email = mb_strtolower(trim($email));
+        $email = $email === null || trim($email) === '' ? null : mb_strtolower(trim($email));
         $name = trim((string) $name);
 
         $user = new User;
         $user->forceFill([
-            'name' => Str::limit($name !== '' ? $name : Str::before($email, '@'), 255, ''),
+            'name' => Str::limit($name !== '' ? $name : ($email !== null ? Str::before($email, '@') : __('Unnamed person')), 255, ''),
             'email' => $email,
         ])->save();
 
@@ -255,7 +262,19 @@ class PersonRegister
             return $user;
         }
 
-        return User::query()->whereRaw('lower(email) = ?', [mb_strtolower($serviceUser->email)])->orderBy('id')->first();
+        $email = self::email($serviceUser);
+
+        return $email === null ? null : User::query()->whereRaw('lower(email) = ?', [$email])->orderBy('id')->first();
+    }
+
+    /**
+     * The reported address in lower case, null when the app reported none.
+     */
+    private static function email(ServiceUser $serviceUser): ?string
+    {
+        $email = mb_strtolower(trim((string) $serviceUser->email));
+
+        return $email === '' ? null : $email;
     }
 
     /**

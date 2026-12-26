@@ -11,10 +11,10 @@ use App\Models\User;
  */
 class PersonImportResult
 {
-    /** @var list<array{service_user: ServiceUser, user: User|null, email: string}> */
+    /** @var list<array{service_user: ServiceUser, user: User|null, email: string|null}> */
     public array $created = [];
 
-    /** @var list<array{service_user: ServiceUser, user: User|null, email: string}> */
+    /** @var list<array{service_user: ServiceUser, user: User|null, email: string|null}> */
     public array $assigned = [];
 
     /** @var list<array{service_user: ServiceUser, reason: string}> */
@@ -22,12 +22,12 @@ class PersonImportResult
 
     public function __construct(public readonly bool $dryRun) {}
 
-    public function create(ServiceUser $serviceUser, ?User $user, string $email): void
+    public function create(ServiceUser $serviceUser, ?User $user, ?string $email): void
     {
         $this->created[] = ['service_user' => $serviceUser, 'user' => $user, 'email' => $email];
     }
 
-    public function assign(ServiceUser $serviceUser, ?User $user, string $email): void
+    public function assign(ServiceUser $serviceUser, ?User $user, ?string $email): void
     {
         $this->assigned[] = ['service_user' => $serviceUser, 'user' => $user, 'email' => $email];
     }

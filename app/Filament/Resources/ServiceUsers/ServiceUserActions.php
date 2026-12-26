@@ -248,9 +248,9 @@ class ServiceUserActions
                 ->orderBy('name')
                 ->limit(50)
                 ->get()
-                ->mapWithKeys(fn (User $user): array => [$user->id => "{$user->name} ({$user->email})"])
+                ->mapWithKeys(fn (User $user): array => [$user->id => $user->adminLabel()])
                 ->all())
-            ->getOptionLabelUsing(fn ($value): ?string => ($user = self::user($value, orFail: false)) ? "{$user->name} ({$user->email})" : null)
+            ->getOptionLabelUsing(fn ($value): ?string => ($user = self::user($value, orFail: false)) ? $user->adminLabel() : null)
             ->live()
             ->required();
     }
@@ -277,7 +277,7 @@ class ServiceUserActions
         $lines = [e(__('Nothing is mailed, no address is verified and no login is created.')), e($result->summary())];
 
         foreach (array_slice($result->skipped, 0, 5) as $skipped) {
-            $lines[] = e("{$skipped['service_user']->email}: {$skipped['reason']}");
+            $lines[] = e("{$skipped['service_user']->label()}: {$skipped['reason']}");
         }
 
         return new HtmlString(implode('<br>', $lines));
@@ -288,7 +288,7 @@ class ServiceUserActions
         Notification::make()
             ->title($result->summary())
             ->body(new HtmlString(implode('<br>', array_map(
-                fn (array $skipped): string => e("{$skipped['service_user']->email}: {$skipped['reason']}"),
+                fn (array $skipped): string => e("{$skipped['service_user']->label()}: {$skipped['reason']}"),
                 array_slice($result->skipped, 0, 5),
             ))))
             ->status($result->skipped === [] ? 'success' : 'warning')

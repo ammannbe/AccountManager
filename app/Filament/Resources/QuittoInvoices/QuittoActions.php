@@ -43,10 +43,14 @@ class QuittoActions
             ->color('gray')
             ->visible(fn (User $record): bool => app(Quitto::class)->enabled() && $record->quitto_customer_id === null)
             ->modalHeading(__('Link to Quitto'))
-            ->modalDescription(fn (User $record): string => __('Customers with the external reference :ref, otherwise with the email address :email. A new customer gets the name, email, billing address and the external reference.', [
-                'ref' => app(Quitto::class)->externalRef($record),
-                'email' => $record->email,
-            ]))
+            ->modalDescription(fn (User $record): string => $record->hasEmail()
+                ? __('Customers with the external reference :ref, otherwise with the email address :email. A new customer gets the name, email, billing address and the external reference.', [
+                    'ref' => app(Quitto::class)->externalRef($record),
+                    'email' => $record->email,
+                ])
+                : __('Customers with the external reference :ref (the person has no email address). A new customer gets the name, billing address and the external reference.', [
+                    'ref' => app(Quitto::class)->externalRef($record),
+                ]))
             ->modalSubmitActionLabel(__('Link'))
             ->schema(fn (User $record): array => self::linkSchema($record))
             ->action(function (User $record, array $data): void {

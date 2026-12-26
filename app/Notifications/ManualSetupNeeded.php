@@ -38,7 +38,7 @@ class ManualSetupNeeded extends Notification implements ShouldQueue
         $this->serviceName = $account->service->name;
         $this->group = $account->service->access_group;
         $this->userName = (string) $account->user->name;
-        $this->userEmail = (string) $account->user->email;
+        $this->userEmail = $account->user->email ?? __('no email address');
         $this->userId = $account->user->exists ? (int) $account->user->getKey() : null;
         $this->externalUsername = $account->external_username;
     }

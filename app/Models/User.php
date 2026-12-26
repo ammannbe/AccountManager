@@ -18,6 +18,7 @@ use Illuminate\Notifications\Notifiable;
 
 /**
  * @property int|null $quitto_customer_id Customer in Quitto (set only through App\Quitto\QuittoCustomers, not fillable)
+ * @property string|null $email Null for listed persons: no login, no identity, no mail (never assume an address)
  */
 #[Fillable(['name', 'email', 'password', 'billing_name', 'billing_street', 'billing_postal_code', 'billing_city', 'billing_country'])]
 #[Hidden(['password', 'remember_token'])]
@@ -35,6 +36,13 @@ class User extends Authenticatable implements FilamentUser
 
     protected static function booted(): void
     {
+        // Admins log in with the address in an emergency (password at /admin/login).
+        static::saving(function (User $user): void {
+            if ($user->is_admin && ! $user->hasEmail()) {
+                throw new \DomainException(__('Admins need an email address.'));
+            }
+        });
+
         // Memberships go before the user, so the apps learn about it and every household keeps an
         // admin; then every app the user had an account in gets user.deleted and the connectors
         // remove the external accounts (the service accounts go by a cascade without events).
@@ -65,6 +73,36 @@ class User extends Authenticatable implements FilamentUser
             'is_admin' => 'boolean',
             'quitto_customer_id' => 'integer',
         ];
+    }
+
+    public function hasEmail(): bool
+    {
+        return $this->email !== null && trim($this->email) !== '';
+    }
+
+    /**
+     * Name with the address for selections in the panel (persons without one are marked).
+     */
+    public function adminLabel(): string
+    {
+        return $this->name.' ('.($this->hasEmail() ? $this->email : (string) __('no email address')).')';
+    }
+
+    /**
+     * Whether the person may get an account at a service that needs an address: a confirmed address
+     * or an identity at the provider (only listed persons and unconfirmed imports may not).
+     */
+    public function canUseEmailServices(): bool
+    {
+        return $this->hasEmail() && ($this->email_verified_at !== null || $this->oidc_sub !== null);
+    }
+
+    /**
+     * Persons without an address get no mail (the channel is also skipped in AppServiceProvider).
+     */
+    public function routeNotificationForMail(): ?string
+    {
+        return $this->hasEmail() ? $this->email : null;
     }
 
     /**
