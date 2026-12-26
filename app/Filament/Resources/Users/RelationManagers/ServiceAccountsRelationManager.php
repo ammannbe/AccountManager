@@ -7,8 +7,10 @@ use App\Connectors\ConnectorRegistry;
 use App\Connectors\Connectors;
 use App\Enums\AccountStatus;
 use App\Models\ConnectorRun;
+use App\Models\Service;
 use App\Models\ServiceAccount;
 use App\Models\User;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
@@ -47,6 +49,14 @@ class ServiceAccountsRelationManager extends RelationManager
             Select::make('service_id')
                 ->label(__('Service'))
                 ->relationship('service', 'name')
+                // Listed persons (no confirmed address, no identity) only get services without the requirement.
+                ->disableOptionWhen(fn (string $value): bool => ! $this->allows((int) $value))
+                ->helperText(fn (): ?string => $this->ownerCanUseEmailServices() ? null : (string) __('The person has no confirmed email address: only services without an email requirement can be added.'))
+                ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! $this->allows((int) $value)) {
+                        $fail(__('This service needs a confirmed email address.'));
+                    }
+                })
                 ->required()
                 ->unique(ignoreRecord: true, modifyRuleUsing: fn (Unique $rule) => $rule->where('user_id', $this->getOwnerRecord()->getKey())),
             // Later changes go through the actions (suspending mails the reason).
@@ -93,7 +103,7 @@ class ServiceAccountsRelationManager extends RelationManager
                     ->label(__('Approve'))
                     ->icon('heroicon-o-check')
                     ->color('success')
-                    ->visible(fn (ServiceAccount $record): bool => $record->status === AccountStatus::Requested)
+                    ->visible(fn (ServiceAccount $record): bool => $record->status === AccountStatus::Requested && app(Access::class)->allows($record->user, $record->service))
                     ->action(fn (ServiceAccount $record) => app(Access::class)->approve($record)),
                 Action::make('suspend')
                     ->label(__('Suspend'))
@@ -182,5 +192,20 @@ class ServiceAccountsRelationManager extends RelationManager
         $owner = $this->getOwnerRecord();
 
         return $owner instanceof User && $owner->hasEmail();
+    }
+
+    private function allows(int $serviceId): bool
+    {
+        $owner = $this->getOwnerRecord();
+        $service = Service::query()->find($serviceId);
+
+        return $owner instanceof User && $service !== null && app(Access::class)->allows($owner, $service);
+    }
+
+    private function ownerCanUseEmailServices(): bool
+    {
+        $owner = $this->getOwnerRecord();
+
+        return $owner instanceof User && $owner->canUseEmailServices();
     }
 }

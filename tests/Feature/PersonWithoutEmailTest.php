@@ -66,7 +66,7 @@ class PersonWithoutEmailTest extends TestCase
     public function test_mails_to_persons_without_an_address_are_skipped(): void
     {
         Event::fake([NotificationSent::class]);
-        $service = Service::factory()->create();
+        $service = Service::factory()->create(['requires_email' => false]);
         $listed = $this->listed();
         $account = ServiceAccount::factory()->create(['user_id' => $listed->id, 'service_id' => $service->id, 'status' => AccountStatus::Active]);
         $withEmail = User::factory()->create(['email' => 'mail@example.test']);
@@ -81,7 +81,7 @@ class PersonWithoutEmailTest extends TestCase
 
     public function test_admin_mails_about_a_person_without_an_address_do_not_crash(): void
     {
-        $service = Service::factory()->create(['name' => 'Manual Service']);
+        $service = Service::factory()->create(['name' => 'Manual Service', 'requires_email' => false]);
         $account = ServiceAccount::factory()->create(['user_id' => $this->listed()->id, 'service_id' => $service->id, 'status' => AccountStatus::Active]);
         $admin = User::factory()->admin()->create();
 

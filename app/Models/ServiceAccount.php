@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Accounts\Access;
 use App\Enums\AccountStatus;
 use App\Observers\ServiceAccountObserver;
 use Database\Factories\ServiceAccountFactory;
@@ -36,6 +37,14 @@ class ServiceAccount extends Model
      * @var list<string>
      */
     protected $hidden = ['connector_data'];
+
+    protected static function booted(): void
+    {
+        // Every new account (panel, import, registration) goes through the email requirement.
+        static::creating(function (ServiceAccount $account): void {
+            app(Access::class)->ensureAllowed($account->user, $account->service);
+        });
+    }
 
     protected $fillable = [
         'user_id',
