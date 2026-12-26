@@ -754,5 +754,19 @@
     "Private contents (only the user's, shared with nobody) are always deleted. Shared contents are e.g. cookbooks or lists shared with a household or other users.": "Private Inhalte (nur dem User, mit niemandem geteilt) werden immer gelöscht. Geteilte Inhalte sind z. B. Kochbücher oder Listen, die mit einem Haushalt oder anderen Usern geteilt sind.",
     "The user leaves all households and the connected apps delete them with their private contents. This cannot be undone.": "Der User verlässt alle Haushalte, und die angebundenen Apps löschen ihn mit seinen privaten Inhalten. Das lässt sich nicht rückgängig machen.",
     "No app is notified.": "Keine App wird benachrichtigt.",
-    "Notified apps: :apps.": "Benachrichtigte Apps: :apps."
+    "Notified apps: :apps.": "Benachrichtigte Apps: :apps.",
+    "Linked with the identity provider – delete it through the person.": "Mit dem Anmeldedienst verknüpft – über die Person löschen.",
+    "Protected (emergency admin or last admin of the app).": "Geschützt (Notfall-Admin oder letzter Admin der App).",
+    "The email address does not match the one in the app.": "Die E-Mail-Adresse stimmt nicht mit der in der App überein.",
+    "The app refused the deletion.": "Die App hat das Löschen abgelehnt.",
+    "The service :service has no webhook URL or secret, so the app cannot be asked.": "Der Dienst :service hat keine Webhook-URL oder kein Secret, die App kann nicht angefragt werden.",
+    "The app did not answer (timeout or no connection).": "Die App hat nicht geantwortet (Zeitüberschreitung oder keine Verbindung).",
+    "The app rejected the signature (HTTP :status): check the secret of the service.": "Die App hat die Signatur abgelehnt (HTTP :status): Secret des Dienstes prüfen.",
+    "The app gave no valid answer (HTTP :status, no JSON).": "Die App hat keine gültige Antwort gegeben (HTTP :status, kein JSON).",
+    "The app did not confirm the deletion (HTTP :status without result); it probably does not support app_user.deleted yet.": "Die App hat das Löschen nicht bestätigt (HTTP :status ohne Ergebnis); sie unterstützt app_user.deleted vermutlich noch nicht.",
+    "The app gave an unknown answer (HTTP :status).": "Die App hat eine unbekannte Antwort gegeben (HTTP :status).",
+    "The app answered with an error (HTTP :status).": "Die App hat mit einem Fehler geantwortet (HTTP :status).",
+    "Local app user deleted": "Lokaler App-User gelöscht",
+    "Local app user: deletion refused": "Lokaler App-User: Löschen abgelehnt",
+    "Local app user: deletion failed": "Lokaler App-User: Löschen fehlgeschlagen"
 }

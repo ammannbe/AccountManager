@@ -23,6 +23,9 @@ enum AuditAction: string implements HasColor, HasLabel
     case ModeratorLevelChanged = 'role.moderator_level';
     case UsernameChanged = 'person.username';
     case NameChanged = 'person.name';
+    case AppUserDeleted = 'app_user.deleted';
+    case AppUserDeletionRefused = 'app_user.refused';
+    case AppUserDeletionFailed = 'app_user.failed';
 
     public function getLabel(): string
     {
@@ -40,14 +43,17 @@ enum AuditAction: string implements HasColor, HasLabel
             self::ModeratorLevelChanged => __('Moderator level changed'),
             self::UsernameChanged => __('Username set'),
             self::NameChanged => __('Name changed'),
+            self::AppUserDeleted => __('Local app user deleted'),
+            self::AppUserDeletionRefused => __('Local app user: deletion refused'),
+            self::AppUserDeletionFailed => __('Local app user: deletion failed'),
         };
     }
 
     public function getColor(): string
     {
         return match ($this) {
-            self::PersonDeleted => 'danger',
-            self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged => 'warning',
+            self::PersonDeleted, self::AppUserDeleted, self::AppUserDeletionFailed => 'danger',
+            self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged, self::AppUserDeletionRefused => 'warning',
             self::AccessGranted, self::AccessApproved => 'success',
             default => 'gray',
         };
