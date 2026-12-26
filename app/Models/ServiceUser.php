@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\LinkSource;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,9 +10,14 @@ use Illuminate\Support\Carbon;
 
 /**
  * A user an app reported (docs/SERVICE-USERS-API.md), whether or not they have an account here.
- * Matched to a local user by `oidc_sub` first, otherwise by the email address (case-insensitive).
+ * Its person (local user): the stored link (`user_id` with `link_source`, set only through
+ * App\Accounts\PersonRegister; manual wins, a manual link without user_id means detached),
+ * otherwise computed by `oidc_sub` first, then by the email address (case-insensitive).
  *
+ * @property int $id
  * @property int $service_id
+ * @property int|null $user_id stored link, never touched by the app syncs
+ * @property LinkSource|null $link_source
  * @property string $external_id
  * @property string $email
  * @property string|null $name
@@ -35,6 +41,7 @@ class ServiceUser extends Model
             'external_created_at' => 'datetime',
             'synced_at' => 'datetime',
             'matched_user_id' => 'integer',
+            'link_source' => LinkSource::class,
         ];
     }
 
@@ -44,6 +51,24 @@ class ServiceUser extends Model
     public function service(): BelongsTo
     {
         return $this->belongsTo(Service::class);
+    }
+
+    /**
+     * The stored link only (see matchedUser() for the effective person).
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Whether the person is stored (auto or manual, also detached) instead of computed.
+     */
+    public function hasStoredLink(): bool
+    {
+        return $this->user_id !== null || $this->link_source === LinkSource::Manual;
     }
 
     /**
@@ -57,7 +82,8 @@ class ServiceUser extends Model
     }
 
     /**
-     * Adds `matched_user_id`: the user with the same `oidc_sub`, otherwise with the same email address.
+     * Adds `matched_user_id`: the stored link, otherwise the user with the same `oidc_sub`, otherwise
+     * with the same email address.
      *
      * @param  Builder<ServiceUser>  $query
      * @return Builder<ServiceUser>
@@ -83,6 +109,17 @@ class ServiceUser extends Model
     }
 
     /**
+     * Reported users whose effective person is the given user.
+     *
+     * @param  Builder<ServiceUser>  $query
+     * @return Builder<ServiceUser>
+     */
+    public function scopeOfPerson(Builder $query, User|int $user): Builder
+    {
+        return $query->whereRaw('('.self::matchedUserIdSql().') = ?', [$user instanceof User ? $user->getKey() : $user]);
+    }
+
+    /**
      * SQL condition for rows with (true) or without (false) a matching local user.
      *
      * @return literal-string
@@ -101,6 +138,10 @@ class ServiceUser extends Model
             return $this->matched_user_id === null ? null : $this->matchedUser;
         }
 
+        if ($this->hasStoredLink()) {
+            return $this->user_id === null ? null : User::query()->find($this->user_id);
+        }
+
         if ($this->oidc_sub !== null && ($user = User::query()->where('oidc_sub', $this->oidc_sub)->first())) {
             return $user;
         }
@@ -113,8 +154,10 @@ class ServiceUser extends Model
      */
     private static function matchedUserIdSql(): string
     {
-        return 'coalesce('
+        // Keep 'manual' in sync with LinkSource::Manual (literal for the raw SQL).
+        return 'case when service_users.user_id is not null or service_users.link_source = \'manual\' '
+            .'then service_users.user_id else coalesce('
             .'(select matched.id from users matched where matched.oidc_sub = service_users.oidc_sub limit 1), '
-            .'(select matched.id from users matched where lower(matched.email) = service_users.email order by matched.id limit 1))';
+            .'(select matched.id from users matched where lower(matched.email) = service_users.email order by matched.id limit 1)) end';
     }
 }

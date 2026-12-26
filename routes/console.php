@@ -1,5 +1,6 @@
 <?php
 
+use App\Accounts\PersonRegisterCsv;
 use App\Announcements\Announcements;
 use App\Billing\Billing;
 use App\Billing\BillingException;
@@ -270,6 +271,30 @@ Artisan::command('announcements:publish', function (Announcements $announcements
 
     $this->info("Announced {$count} announcement(s) that went live.");
 })->purpose('Send announcements.changed for scheduled announcements whose publish time has passed');
+
+Artisan::command('service-users:import-csv {file : CSV from «Export CSV» in «Users per service»} {--dry-run : Only check the file and show what would change}', function (PersonRegisterCsv $csv, string $file) {
+    if (! is_file($file) || ! is_readable($file)) {
+        $this->error("Cannot read {$file}.");
+
+        return 1;
+    }
+
+    if (filesize($file) > PersonRegisterCsv::MAX_BYTES) {
+        $this->error('The file is larger than '.(PersonRegisterCsv::MAX_BYTES / 1024 / 1024).' MB.');
+
+        return 1;
+    }
+
+    $result = $csv->import((string) file_get_contents($file), dryRun: (bool) $this->option('dry-run'));
+
+    foreach ($result->errorLines() as $error) {
+        $this->error($error);
+    }
+
+    $result->errors === [] ? $this->info($result->summary()) : $this->warn($result->summary());
+
+    return $result->errors === [] ? 0 : 1;
+})->purpose('Create or assign persons from an edited CSV of the reported users (all or nothing)');
 
 Schedule::command('announcements:publish')->everyMinute()->withoutOverlapping();
 Schedule::command('entitlements:refresh')->everyFifteenMinutes();

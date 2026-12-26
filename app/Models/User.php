@@ -46,6 +46,8 @@ class User extends Authenticatable implements FilamentUser
         // admin; then every app the user had an account in gets user.deleted and the connectors
         // remove the external accounts (the service accounts go by a cascade without events).
         static::deleting(function (User $user): void {
+            // Links of reported users fall back to the computed match (the foreign key only nulls user_id).
+            ServiceUser::query()->where('user_id', $user->getKey())->update(['user_id' => null, 'link_source' => null]);
             app(Households::class)->forget($user);
             app(Entitlements::class)->userDeleted($user);
             app(Connectors::class)->userDeleting($user);
@@ -88,6 +90,16 @@ class User extends Authenticatable implements FilamentUser
     public function serviceAccounts(): HasMany
     {
         return $this->hasMany(ServiceAccount::class);
+    }
+
+    /**
+     * Reported users stored as linked to this person (the effective list: ServiceUser::ofPerson()).
+     *
+     * @return HasMany<ServiceUser, $this>
+     */
+    public function serviceUsers(): HasMany
+    {
+        return $this->hasMany(ServiceUser::class);
     }
 
     /**
