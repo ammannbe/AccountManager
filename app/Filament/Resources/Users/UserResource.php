@@ -10,6 +10,7 @@ use App\Filament\Resources\Users\RelationManagers\FeatureGrantsRelationManager;
 use App\Filament\Resources\Users\RelationManagers\InvoicesRelationManager;
 use App\Filament\Resources\Users\RelationManagers\QuittoInvoicesRelationManager;
 use App\Filament\Resources\Users\RelationManagers\ServiceAccountsRelationManager;
+use App\Filament\Resources\Users\RelationManagers\ServiceUsersRelationManager;
 use App\Filament\Resources\Users\RelationManagers\SubscriptionsRelationManager;
 use App\Filament\Resources\Users\Schemas\UserForm;
 use App\Filament\Resources\Users\Tables\UsersTable;
@@ -58,6 +59,7 @@ class UserResource extends Resource
     {
         return [
             ServiceAccountsRelationManager::class,
+            ServiceUsersRelationManager::class,
             SubscriptionsRelationManager::class,
             FeatureGrantsRelationManager::class,
             InvoicesRelationManager::class,

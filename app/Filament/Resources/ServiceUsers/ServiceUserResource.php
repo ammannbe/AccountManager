@@ -6,6 +6,8 @@ use App\Filament\Resources\ServiceUsers\Pages\ListServiceUsers;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\ServiceUser;
 use BackedEnum;
+use Filament\Actions\ActionGroup;
+use Filament\Actions\BulkActionGroup;
 use Filament\Forms\Components\TextInput;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
@@ -19,8 +21,9 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Read-only list of the users the apps report (docs/SERVICE-USERS-API.md), to see who still uses a
- * local account and who is linked to the identity provider.
+ * List of the users the apps report (docs/SERVICE-USERS-API.md), to see who still uses a local account
+ * and who is linked to the identity provider. The rows themselves are read-only; the person register
+ * actions (ServiceUserActions) import them as persons, assign or detach them.
  */
 class ServiceUserResource extends Resource
 {
@@ -85,6 +88,19 @@ class ServiceUserResource extends Resource
                     ->label(__('Account'))
                     ->placeholder(__('None'))
                     ->url(fn (ServiceUser $record): ?string => $record->matched_user_id !== null ? UserResource::getUrl('edit', ['record' => $record->matched_user_id]) : null),
+                TextColumn::make('link')
+                    ->label(__('Assignment'))
+                    ->state(fn (ServiceUser $record): ?string => ServiceUserActions::linkLabel($record))
+                    ->badge()
+                    ->color(fn (ServiceUser $record): string => $record->link_source?->getColor() ?? 'gray')
+                    ->placeholder('–'),
+                TextColumn::make('suggestion')
+                    ->label(__('Suggestion'))
+                    ->state(fn (ServiceUser $record): ?string => ServiceUserActions::suggestionLabel($record))
+                    ->color('warning')
+                    ->placeholder('–')
+                    ->tooltip(__('Possible person, never assigned automatically.'))
+                    ->toggleable(),
                 TextColumn::make('last_login_at')->label(__('Last login'))->dateTime('d.m.Y H:i')->sortable()->placeholder(__('Never')),
                 TextColumn::make('external_created_at')->label(__('Created'))->date('d.m.Y')->sortable()->placeholder('–'),
                 TextColumn::make('synced_at')->label(__('Reported'))->since()->sortable()->toggleable(isToggledHiddenByDefault: true),
@@ -105,6 +121,10 @@ class ServiceUserResource extends Resource
                         true: fn (Builder $query) => $query->whereRaw(ServiceUser::matchedCondition(true)),
                         false: fn (Builder $query) => $query->whereRaw(ServiceUser::matchedCondition(false)),
                     ),
+                Filter::make('without_person')
+                    ->label(__('Without person'))
+                    ->toggle()
+                    ->query(fn (Builder $query) => $query->whereRaw(ServiceUser::matchedCondition(false))),
                 Filter::make('inactive')
                     ->label(__('Inactive'))
                     ->schema([
@@ -117,6 +137,20 @@ class ServiceUserResource extends Resource
                             ->orWhere('service_users.last_login_at', '<', now()->subDays((int) $data['days']))),
                     ))
                     ->indicateUsing(fn (array $data): ?string => filled($data['days'] ?? null) ? (string) __('No login for :days days', ['days' => (int) $data['days']]) : null),
+            ])
+            ->recordActions([
+                ActionGroup::make([
+                    ServiceUserActions::import(),
+                    ServiceUserActions::assign(),
+                    ServiceUserActions::unlink(),
+                ]),
+            ])
+            ->toolbarActions([
+                BulkActionGroup::make([
+                    ServiceUserActions::bulkImport(),
+                    ServiceUserActions::bulkAssign(),
+                    ServiceUserActions::bulkUnlink(),
+                ]),
             ]);
     }
 
