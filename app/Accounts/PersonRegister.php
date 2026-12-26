@@ -1,0 +1,280 @@
+<?php
+
+namespace App\Accounts;
+
+use App\Enums\LinkSource;
+use App\Models\ServiceUser;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/**
+ * Person register: links the users the apps report (service_users) to persons (users).
+ *
+ * Precedence for the person of a reported user (ServiceUser::scopeWithMatchedUser()):
+ * 1. a stored link (`user_id`, `link_source` auto or manual; manual without user_id = detached by an admin),
+ * 2. otherwise computed: the user with the same `oidc_sub`, then the one with the same email address.
+ * The app syncs never touch the stored link. Nothing here verifies an address, creates an identity at
+ * the provider, creates service accounts or sends mail.
+ */
+class PersonRegister
+{
+    /**
+     * Users by normalized name, loaded once for the suggestions.
+     *
+     * @var array<string, list<User>>|null
+     */
+    private ?array $usersByName = null;
+
+    /**
+     * The effective person of a reported user.
+     */
+    public function person(ServiceUser $serviceUser): ?User
+    {
+        return $serviceUser->linkedUser();
+    }
+
+    /**
+     * Imports reported users as persons: assigns them to the person with the same identity or email
+     * address, otherwise creates one (one person per email address, also across services). Users that
+     * already have a stored link, were detached by an admin or contradict the found person are skipped.
+     *
+     * @param  ServiceUser|iterable<ServiceUser>  $serviceUsers
+     */
+    public function import(ServiceUser|iterable $serviceUsers, bool $dryRun = false): PersonImportResult
+    {
+        $result = new PersonImportResult($dryRun);
+        $items = $serviceUsers instanceof ServiceUser ? [$serviceUsers] : $serviceUsers;
+
+        $run = function () use ($items, $result, $dryRun): void {
+            /** @var array<string, User|null> $planned new persons by email (null in a dry run) */
+            $planned = [];
+
+            foreach ($items as $serviceUser) {
+                if ($serviceUser->user_id !== null) {
+                    $result->skip($serviceUser, __('Already assigned to a person.'));
+
+                    continue;
+                }
+
+                if ($serviceUser->link_source === LinkSource::Manual) {
+                    $result->skip($serviceUser, __('Detached by an admin; assign it by hand.'));
+
+                    continue;
+                }
+
+                $email = mb_strtolower(trim($serviceUser->email));
+                $existing = $this->computedMatch($serviceUser);
+
+                if ($existing === null && array_key_exists($email, $planned)) {
+                    $result->assign($serviceUser, $planned[$email], $email);
+
+                    if (! $dryRun && $planned[$email] !== null) {
+                        $this->store($serviceUser, $planned[$email], LinkSource::Auto);
+                    }
+
+                    continue;
+                }
+
+                if ($existing === null) {
+                    if (($conflicts = $this->conflicts($serviceUser, null)) !== []) {
+                        $result->skip($serviceUser, implode(' ', $conflicts));
+
+                        continue;
+                    }
+
+                    $person = $dryRun ? null : $this->createPerson($serviceUser->name, $email);
+                    $planned[$email] = $person;
+                    $result->create($serviceUser, $person, $email);
+
+                    if ($person !== null) {
+                        $this->store($serviceUser, $person, LinkSource::Auto);
+                    }
+
+                    continue;
+                }
+
+                if (($conflicts = $this->conflicts($serviceUser, $existing)) !== []) {
+                    $result->skip($serviceUser, implode(' ', $conflicts));
+
+                    continue;
+                }
+
+                $result->assign($serviceUser, $existing, $email);
+
+                if (! $dryRun) {
+                    $this->store($serviceUser, $existing, LinkSource::Auto);
+                }
+            }
+        };
+
+        $dryRun ? $run() : DB::transaction($run);
+
+        return $result;
+    }
+
+    /**
+     * Assigns a reported user to a person by hand (manual link, wins over every computed match).
+     *
+     * @throws PersonLinkConflict when the reported user contradicts the person and $force is false
+     */
+    public function assign(ServiceUser $serviceUser, User $user, bool $force = false): void
+    {
+        $conflicts = $this->conflicts($serviceUser, $user);
+
+        if ($conflicts !== [] && ! $force) {
+            throw new PersonLinkConflict($conflicts);
+        }
+
+        $this->store($serviceUser, $user, LinkSource::Manual);
+    }
+
+    /**
+     * Detaches a reported user from its person; it stays without person (no computed match) until an
+     * admin assigns it again.
+     */
+    public function unlink(ServiceUser $serviceUser): void
+    {
+        $serviceUser->forceFill(['user_id' => null, 'link_source' => LinkSource::Manual])->save();
+    }
+
+    /**
+     * Reasons why the reported user clearly does not belong to the person (null = a new person with
+     * the reported email address): another identity, or the identity or the email address belongs to
+     * someone else.
+     *
+     * @return list<string>
+     */
+    public function conflicts(ServiceUser $serviceUser, ?User $user): array
+    {
+        $conflicts = [];
+        $userId = $user?->getKey();
+
+        if ($serviceUser->oidc_sub !== null && $user?->oidc_sub !== null && $user->oidc_sub !== $serviceUser->oidc_sub) {
+            $conflicts[] = __('The app account is linked to another identity than this person.');
+        } elseif ($serviceUser->oidc_sub !== null && $user?->oidc_sub === null) {
+            $owner = User::query()->where('oidc_sub', $serviceUser->oidc_sub)->when($userId, fn ($query) => $query->whereKeyNot($userId))->first();
+
+            if ($owner !== null) {
+                $conflicts[] = __('The identity of the app account belongs to :name.', ['name' => $owner->name]);
+            }
+        }
+
+        if ($user !== null) {
+            $owner = User::query()->whereRaw('lower(email) = ?', [mb_strtolower($serviceUser->email)])->whereKeyNot($user->getKey())->first();
+
+            if ($owner !== null) {
+                $conflicts[] = __('The email address :email belongs to :name.', ['email' => $serviceUser->email, 'name' => $owner->name]);
+            }
+        }
+
+        return $conflicts;
+    }
+
+    /**
+     * A possible person for a reported user without one (same email address or the same normalized
+     * name); only a hint, never applied.
+     *
+     * @return array{user: User, reason: string}|null
+     */
+    public function suggestion(ServiceUser $serviceUser): ?array
+    {
+        $person = array_key_exists('matched_user_id', $serviceUser->getAttributes())
+            ? $serviceUser->matched_user_id
+            : $this->person($serviceUser)?->getKey();
+
+        if ($person !== null) {
+            return null;
+        }
+
+        $byEmail = User::query()->whereRaw('lower(email) = ?', [mb_strtolower($serviceUser->email)])->orderBy('id')->first();
+
+        if ($byEmail !== null) {
+            return ['user' => $byEmail, 'reason' => __('same email address')];
+        }
+
+        $name = self::normalizeName($serviceUser->name);
+        $matches = $name === '' ? [] : ($this->usersByName()[$name] ?? []);
+
+        return $matches === [] ? null : ['user' => $matches[0], 'reason' => __('same name')];
+    }
+
+    /**
+     * Users whose normalized name is the given one.
+     *
+     * @return list<User>
+     */
+    public function usersNamed(?string $name): array
+    {
+        $name = self::normalizeName($name);
+
+        return $name === '' ? [] : ($this->usersByName()[$name] ?? []);
+    }
+
+    /**
+     * Lower case ASCII with single spaces, for comparing names.
+     */
+    public static function normalizeName(?string $name): string
+    {
+        return Str::of(Str::ascii((string) $name))->lower()->squish()->toString();
+    }
+
+    /**
+     * Creates a person from reported data: not verified, without identity, password or mail.
+     */
+    public function createPerson(?string $name, string $email): User
+    {
+        $email = mb_strtolower(trim($email));
+        $name = trim((string) $name);
+
+        $user = new User;
+        $user->forceFill([
+            'name' => Str::limit($name !== '' ? $name : Str::before($email, '@'), 255, ''),
+            'email' => $email,
+        ])->save();
+
+        $this->usersByName = null;
+
+        return $user;
+    }
+
+    /**
+     * Stores the link (internal; admins go through assign(), the import and the CSV review).
+     */
+    public function store(ServiceUser $serviceUser, User $user, LinkSource $source): void
+    {
+        $serviceUser->forceFill(['user_id' => $user->getKey(), 'link_source' => $source])->save();
+    }
+
+    /**
+     * The computed person: same identity first, then the same email address.
+     */
+    private function computedMatch(ServiceUser $serviceUser): ?User
+    {
+        if ($serviceUser->oidc_sub !== null && ($user = User::query()->where('oidc_sub', $serviceUser->oidc_sub)->first())) {
+            return $user;
+        }
+
+        return User::query()->whereRaw('lower(email) = ?', [mb_strtolower($serviceUser->email)])->orderBy('id')->first();
+    }
+
+    /**
+     * @return array<string, list<User>>
+     */
+    private function usersByName(): array
+    {
+        if ($this->usersByName === null) {
+            $this->usersByName = [];
+
+            foreach (User::query()->orderBy('id')->get(['id', 'name', 'email', 'oidc_sub']) as $user) {
+                $key = self::normalizeName($user->name);
+
+                if ($key !== '') {
+                    $this->usersByName[$key][] = $user;
+                }
+            }
+        }
+
+        return $this->usersByName;
+    }
+}
