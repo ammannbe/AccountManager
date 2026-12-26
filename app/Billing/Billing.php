@@ -226,7 +226,8 @@ class Billing
      */
     public function send(Invoice $invoice): bool
     {
-        if ($invoice->user === null) {
+        // Persons without an address get the invoice another way (the admin hands over the PDF).
+        if ($invoice->user === null || ! $invoice->user->hasEmail()) {
             return false;
         }
 

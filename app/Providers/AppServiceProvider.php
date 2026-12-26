@@ -7,9 +7,11 @@ use App\Connectors\ConnectorRegistry;
 use App\Identity\IdentityProvider;
 use App\Identity\ManualIdentityProvider;
 use App\Identity\PocketIdProvider;
+use App\Models\User;
 use App\Quitto\QuittoClient;
 use Filament\Support\Facades\FilamentTimezone;
 use Illuminate\Foundation\Events\LocaleUpdated;
+use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use SocialiteProviders\Manager\SocialiteWasCalled;
@@ -48,6 +50,11 @@ class AppServiceProvider extends ServiceProvider
 
         $this->useBaseLanguage($this->app->getLocale());
         Event::listen(fn (LocaleUpdated $event) => $this->useBaseLanguage($event->locale));
+
+        // Persons without an address are only listed: every mail to them is skipped, never an error.
+        Event::listen(fn (NotificationSending $event): ?bool => $event->channel === 'mail'
+            && $event->notifiable instanceof User
+            && ! $event->notifiable->hasEmail() ? false : null);
     }
 
     /**

@@ -35,7 +35,7 @@ Alle Aufrufe: HTTP Basic mit Schlüssel und Secret des Dienstes, `Accept: applic
 | Feld | Regeln |
 |---|---|
 | `id` | Pflicht, ID des Users in der App, String (Zahlen werden angenommen und als String gespeichert), höchstens 100 Zeichen, eindeutig pro Dienst |
-| `email` | Pflicht, gültige E-Mail-Adresse, höchstens 255 Zeichen; das Konto speichert sie in Kleinbuchstaben |
+| `email` | Pflicht, gültige E-Mail-Adresse, höchstens 255 Zeichen; das Konto speichert sie in Kleinbuchstaben (die Spalte im Konto ist nullable, nur für spätere Konnektoren ohne Adresse; für die Apps bleibt das Feld Pflicht) |
 | `name` | optional/`null`, höchstens 255 Zeichen |
 | `oidc_sub` | optional/`null`; gesetzt, wenn der User in der App mit dem Anmeldedienst verknüpft ist |
 | `last_login_at` | optional/`null`, ISO 8601 |

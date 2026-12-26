@@ -66,7 +66,7 @@ class InvoiceActions
             ->color('gray')
             ->requiresConfirmation()
             ->modalDescription(fn (Invoice $record): string => __('The invoice goes to :email again, with the PDF attached.', ['email' => $record->user?->email]))
-            ->visible(fn (Invoice $record): bool => $record->user_id !== null && in_array($record->status, [InvoiceStatus::Open, InvoiceStatus::Overdue, InvoiceStatus::Paid], true))
+            ->visible(fn (Invoice $record): bool => $record->user?->hasEmail() === true && in_array($record->status, [InvoiceStatus::Open, InvoiceStatus::Overdue, InvoiceStatus::Paid], true))
             ->action(function (Invoice $record): void {
                 app(Billing::class)->send($record);
                 Notification::make()->title(__('Invoice :number is sent again.', ['number' => $record->number]))->success()->send();

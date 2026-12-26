@@ -78,7 +78,7 @@ class ProfileController extends Controller
             $user->update(['name' => $name]);
         }
 
-        if ($email === mb_strtolower($user->email)) {
+        if ($email === mb_strtolower((string) $user->email)) {
             return redirect()->route('profile')->with('status', __('Your profile has been saved.'));
         }
 
@@ -87,7 +87,7 @@ class ProfileController extends Controller
         $url = URL::temporarySignedRoute('profile.email', now()->addHours(self::EMAIL_LINK_HOURS), [
             'user' => $user->id,
             'email' => $email,
-            'from' => mb_strtolower($user->email),
+            'from' => mb_strtolower((string) $user->email),
         ]);
         Notification::route('mail', $email)->notify(new ConfirmEmailChange($url, app()->getLocale()));
 
@@ -106,7 +106,7 @@ class ProfileController extends Controller
     {
         $email = mb_strtolower((string) $request->query('email'));
 
-        $outdated = mb_strtolower($user->email) !== mb_strtolower((string) $request->query('from'));
+        $outdated = mb_strtolower((string) $user->email) !== mb_strtolower((string) $request->query('from'));
         $taken = User::query()->whereRaw('LOWER(email) = ?', [$email])->whereKeyNot($user->id)->exists();
 
         if ($email === '' || $outdated || $taken || ! $this->updateProvider($provider, $user, $user->name, $email)) {

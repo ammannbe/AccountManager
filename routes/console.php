@@ -222,7 +222,7 @@ Artisan::command('quitto:link {--apply : Link the matches (without it only shows
         try {
             $candidates = array_values(array_filter($customers->candidates($user), fn (array $candidate): bool => $candidate['linked_user_id'] === null));
         } catch (QuittoException $exception) {
-            $this->error("{$user->email}: {$exception->getMessage()}");
+            $this->error(($user->email ?? $user->adminLabel()).": {$exception->getMessage()}");
 
             return 1;
         }
@@ -232,13 +232,13 @@ Artisan::command('quitto:link {--apply : Link the matches (without it only shows
         }
 
         if (count($candidates) > 1) {
-            $this->warn("Skipped {$user->email}: ".count($candidates).' customers match, link by hand on the user page.');
+            $this->warn('Skipped '.($user->email ?? $user->adminLabel()).': '.count($candidates).' customers match, link by hand on the user page.');
 
             continue;
         }
 
         $customer = $candidates[0]['customer'];
-        $this->line(sprintf('link %s → customer %d %s (by %s)', $user->email, $customer['id'], $customer['display_name'] ?? '', $candidates[0]['match']));
+        $this->line(sprintf('link %s → customer %d %s (by %s)', $user->email ?? $user->adminLabel(), $customer['id'], $customer['display_name'] ?? '', $candidates[0]['match']));
 
         if (! $apply) {
             continue;

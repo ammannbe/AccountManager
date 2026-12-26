@@ -65,6 +65,10 @@ class ServiceForm
                         TextInput::make('position')->label(__('Position'))->numeric()->default(0)->required(),
                         Toggle::make('self_signup')->label(__('Self-registration'))->helperText(__('Anybody may register for this service.')),
                         Toggle::make('requires_approval')->label(__('Requires approval'))->helperText(__('An admin has to approve new accounts.')),
+                        Toggle::make('requires_email')
+                            ->label(__('Requires an email address'))
+                            ->helperText(__('On: only persons with a confirmed email address or a login get an account. Off: also persons who are only listed (without an address), e.g. for services set up by hand.'))
+                            ->default(true),
                         Toggle::make('visible')->label(__('Visible in the portal'))->default(true),
                     ]),
                 Section::make(__('Connector'))

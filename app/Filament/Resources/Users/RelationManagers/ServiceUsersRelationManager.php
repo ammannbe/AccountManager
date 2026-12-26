@@ -38,7 +38,7 @@ class ServiceUsersRelationManager extends RelationManager
                 TextColumn::make('service.name')->label(__('Service')),
                 TextColumn::make('external_id')->label(__('ID in the app'))->fontFamily('mono'),
                 TextColumn::make('name')->label(__('Name'))->placeholder('–'),
-                TextColumn::make('email')->label(__('Email')),
+                TextColumn::make('email')->label(__('Email'))->placeholder('–'),
                 IconColumn::make('linked')
                     ->label(__('Linked'))
                     ->state(fn (ServiceUser $record): bool => $record->oidc_sub !== null)

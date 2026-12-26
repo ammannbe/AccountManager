@@ -195,7 +195,7 @@ class PersonRegisterCsv
 
                 if (count($named) !== 1) {
                     $result->error($line, $named === []
-                        ? __('No person named «:name»; persons without an email address are not supported yet.', ['name' => mb_substr($name, 0, 100)])
+                        ? __('No person named «:name»; give the email address or create the person first (also without an address).', ['name' => mb_substr($name, 0, 100)])
                         : __('More than one person is named «:name»; give the email address.', ['name' => mb_substr($name, 0, 100)]));
 
                     continue;

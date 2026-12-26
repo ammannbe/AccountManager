@@ -19,7 +19,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $user_id stored link, never touched by the app syncs
  * @property LinkSource|null $link_source
  * @property string $external_id
- * @property string $email
+ * @property string|null $email Null only from connectors that report none (the apps always send one)
  * @property string|null $name
  * @property string|null $oidc_sub
  * @property Carbon|null $last_login_at
@@ -61,6 +61,14 @@ class ServiceUser extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Short label for messages: the address, otherwise the name, otherwise the id in the app.
+     */
+    public function label(): string
+    {
+        return $this->email ?: ($this->name ?: $this->external_id);
     }
 
     /**
@@ -144,6 +152,10 @@ class ServiceUser extends Model
 
         if ($this->oidc_sub !== null && ($user = User::query()->where('oidc_sub', $this->oidc_sub)->first())) {
             return $user;
+        }
+
+        if ($this->email === null || trim($this->email) === '') {
+            return null;
         }
 
         return User::query()->whereRaw('lower(email) = ?', [mb_strtolower($this->email)])->orderBy('id')->first();

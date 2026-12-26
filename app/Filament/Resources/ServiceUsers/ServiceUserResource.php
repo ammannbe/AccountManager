@@ -76,7 +76,7 @@ class ServiceUserResource extends Resource
             ->columns([
                 TextColumn::make('service.name')->label(__('Service'))->sortable(),
                 TextColumn::make('name')->label(__('Name'))->searchable()->sortable()->placeholder('–'),
-                TextColumn::make('email')->label(__('Email'))->searchable()->sortable(),
+                TextColumn::make('email')->label(__('Email'))->searchable()->sortable()->placeholder('–'),
                 IconColumn::make('linked')
                     ->label(__('Linked'))
                     ->state(fn (ServiceUser $record): bool => $record->oidc_sub !== null)

@@ -16,11 +16,32 @@ use Illuminate\Support\Facades\Notification;
 class Access
 {
     /**
+     * Services that need an address (services.requires_email, the default) only take persons with a
+     * confirmed address or an identity; listed persons only get the others (e.g. manual ones).
+     */
+    public function allows(User $user, Service $service): bool
+    {
+        return ! $service->requires_email || $user->canUseEmailServices();
+    }
+
+    /**
+     * @throws AccessRefused
+     */
+    public function ensureAllowed(User $user, Service $service): void
+    {
+        if (! $this->allows($user, $service)) {
+            throw AccessRefused::needsEmail($user, $service);
+        }
+    }
+
+    /**
      * Self-service: active right away for services with self-registration (unless they need an
      * approval), otherwise requested for an admin to decide.
      */
     public function claim(User $user, Service $service): ServiceAccount
     {
+        $this->ensureAllowed($user, $service);
+
         $account = ServiceAccount::query()->firstOrNew(['user_id' => $user->id, 'service_id' => $service->id]);
 
         // Suspended accounts stay suspended, active ones stay active.
@@ -43,6 +64,8 @@ class Access
 
     public function approve(ServiceAccount $account): void
     {
+        $this->ensureAllowed($account->user, $account->service);
+
         $wasRequested = $account->status === AccountStatus::Requested;
 
         $account->update(['status' => AccountStatus::Active, 'approved_at' => $account->approved_at ?? now()]);

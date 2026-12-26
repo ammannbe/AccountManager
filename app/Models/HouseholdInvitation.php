@@ -84,7 +84,7 @@ class HouseholdInvitation extends Model
      */
     public function scopeSentTo(Builder $query, User $user): Builder
     {
-        return $query->where('email', mb_strtolower($user->email));
+        return $query->where('email', mb_strtolower((string) $user->email));
     }
 
     public function isPending(): bool
@@ -99,6 +99,6 @@ class HouseholdInvitation extends Model
     {
         return $user !== null
             && $user->hasVerifiedEmail()
-            && mb_strtolower($user->email) === mb_strtolower($this->email);
+            && mb_strtolower((string) $user->email) === mb_strtolower($this->email);
     }
 }
