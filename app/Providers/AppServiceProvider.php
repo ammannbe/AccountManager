@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Auth\OidcProvider;
+use App\Auth\Permissions;
 use App\Connectors\ConnectorRegistry;
 use App\Identity\IdentityProvider;
 use App\Identity\ManualIdentityProvider;
@@ -45,6 +46,8 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(function (SocialiteWasCalled $event): void {
             $event->extendSocialite('oidc', OidcProvider::class);
         });
+
+        Permissions::register();
 
         FilamentTimezone::set(config('app.display_timezone'));
 

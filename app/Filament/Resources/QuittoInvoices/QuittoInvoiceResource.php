@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\QuittoInvoices;
 
+use App\Auth\Permissions;
 use App\Billing\Money;
 use App\Enums\QuittoInvoiceState;
 use App\Filament\Resources\QuittoInvoices\Pages\ListQuittoInvoices;
@@ -40,11 +41,11 @@ class QuittoInvoiceResource extends Resource
     }
 
     /**
-     * Hidden (navigation and pages) unless QUITTO_ENABLED and a token are set.
+     * Admins only; hidden (navigation and pages) unless QUITTO_ENABLED and a token are set.
      */
     public static function canAccess(): bool
     {
-        return app(Quitto::class)->enabled() && parent::canAccess();
+        return Permissions::isAdmin() && app(Quitto::class)->enabled() && parent::canAccess();
     }
 
     public static function getNavigationBadge(): ?string

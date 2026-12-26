@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Accounts\Access;
+use App\Audit\Audit;
 use App\Enums\AccountStatus;
+use App\Enums\AuditAction;
 use App\Observers\ServiceAccountObserver;
 use Database\Factories\ServiceAccountFactory;
 use Illuminate\Database\Eloquent\Attributes\ObservedBy;
@@ -44,6 +46,13 @@ class ServiceAccount extends Model
         static::creating(function (ServiceAccount $account): void {
             app(Access::class)->ensureAllowed($account->user, $account->service);
         });
+
+        // Access an admin or moderator adds for someone else (not the own claims in the portal).
+        static::created(fn (ServiceAccount $account) => app(Audit::class)->recordByStaff(AuditAction::AccessGranted, $account, [
+            'person_id' => $account->user_id,
+            'service' => $account->service->key,
+            'status' => $account->status->value,
+        ], except: $account->user));
     }
 
     protected $fillable = [

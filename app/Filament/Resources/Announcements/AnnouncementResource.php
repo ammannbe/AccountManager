@@ -6,6 +6,7 @@ use App\Enums\AnnouncementChannel;
 use App\Enums\AnnouncementStatus;
 use App\Enums\AnnouncementTarget;
 use App\Enums\AnnouncementType;
+use App\Filament\Concerns\AdminOnly;
 use App\Filament\Resources\Announcements\Pages\CreateAnnouncement;
 use App\Filament\Resources\Announcements\Pages\EditAnnouncement;
 use App\Filament\Resources\Announcements\Pages\ListAnnouncements;
@@ -40,6 +41,8 @@ use Illuminate\Database\Eloquent\Builder;
  */
 class AnnouncementResource extends Resource
 {
+    use AdminOnly;
+
     protected static ?string $model = Announcement::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedMegaphone;

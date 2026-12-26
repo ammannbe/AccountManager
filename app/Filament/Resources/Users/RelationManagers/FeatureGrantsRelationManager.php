@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\RelationManagers;
 
+use App\Auth\Permissions;
 use App\Models\Feature;
 use App\Models\User;
 use Filament\Actions\CreateAction;
@@ -23,6 +24,14 @@ use Illuminate\Validation\Rules\Unique;
 class FeatureGrantsRelationManager extends RelationManager
 {
     protected static string $relationship = 'featureGrants';
+
+    /**
+     * Plans and features are admin matters (also for moderators who manage the person).
+     */
+    public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
+    {
+        return Permissions::isAdmin() && parent::canViewForRecord($ownerRecord, $pageClass);
+    }
 
     public static function getTitle(Model $ownerRecord, string $pageClass): string
     {

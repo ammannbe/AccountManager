@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Users\Tables;
 
 use App\Enums\AccountStatus;
 use App\Enums\LoginState;
+use App\Enums\ModeratorLevel;
 use App\Models\Registration;
 use App\Models\User;
 use Filament\Actions\EditAction;
@@ -31,6 +32,11 @@ class UsersTable
                     ->state(fn (User $record): LoginState => $record->loginState())
                     ->badge(),
                 IconColumn::make('is_admin')->label(__('Admin'))->boolean(),
+                TextColumn::make('moderator_level')
+                    ->label(__('Moderator'))
+                    ->badge()
+                    ->tooltip(fn (User $record): ?string => $record->moderator_level?->getDescription())
+                    ->placeholder('–'),
                 TextColumn::make('created_at')->label(__('Created'))->date()->sortable(),
             ])
             ->filters([
@@ -38,6 +44,9 @@ class UsersTable
                     ->label(__('Login'))
                     ->options(LoginState::class)
                     ->query(fn (Builder $query, array $data): Builder => self::filterLoginState($query, $data['value'] ?? null)),
+                SelectFilter::make('moderator_level')
+                    ->label(__('Moderator level'))
+                    ->options(ModeratorLevel::class),
                 Filter::make('requested')
                     ->label(__('Open requests'))
                     ->query(fn (Builder $query): Builder => $query->whereHas('serviceAccounts', fn (Builder $accounts) => $accounts->where('status', AccountStatus::Requested))),

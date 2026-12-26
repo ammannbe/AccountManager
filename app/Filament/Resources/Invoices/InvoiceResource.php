@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Invoices;
 
+use App\Auth\Permissions;
 use App\Billing\BillingConfig;
 use App\Billing\Money;
 use App\Enums\InvoiceStatus;
@@ -47,11 +48,11 @@ class InvoiceResource extends Resource
     }
 
     /**
-     * Hidden (navigation and pages) when BILLING_ENABLED is false.
+     * Admins only; hidden (navigation and pages) when BILLING_ENABLED is false.
      */
     public static function canAccess(): bool
     {
-        return app(BillingConfig::class)->available() && parent::canAccess();
+        return Permissions::isAdmin() && app(BillingConfig::class)->available() && parent::canAccess();
     }
 
     public static function getNavigationBadge(): ?string

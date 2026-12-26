@@ -95,8 +95,10 @@ class PortalTest extends TestCase
 
     public function test_only_admins_can_open_the_admin_panel(): void
     {
+        $admin = User::factory()->admin()->create();
+
         $this->actingAs(User::factory()->create())->get(Filament::getPanel('admin')->getUrl())->assertForbidden();
-        $this->actingAs(User::factory()->admin()->create())->get(Filament::getPanel('admin')->getUrl())->assertOk();
+        $this->actingAs($admin)->get(Filament::getPanel('admin')->getUrl())->assertOk();
     }
 
     public function test_approving_a_request_grants_the_group_and_notifies_the_user(): void

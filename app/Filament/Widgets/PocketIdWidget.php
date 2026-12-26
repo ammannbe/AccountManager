@@ -2,6 +2,7 @@
 
 namespace App\Filament\Widgets;
 
+use App\Auth\Permissions;
 use App\Identity\AdminUrl;
 use Filament\Widgets\Widget;
 
@@ -16,7 +17,7 @@ class PocketIdWidget extends Widget
 
     public static function canView(): bool
     {
-        return AdminUrl::get() !== null;
+        return Permissions::isAdmin() && AdminUrl::get() !== null;
     }
 
     /**

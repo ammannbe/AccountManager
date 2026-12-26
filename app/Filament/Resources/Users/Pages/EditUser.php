@@ -2,12 +2,16 @@
 
 namespace App\Filament\Resources\Users\Pages;
 
+use App\Auth\Permissions;
 use App\Billing\BillingAddress;
 use App\Filament\Resources\QuittoInvoices\QuittoActions;
 use App\Filament\Resources\Users\DeleteUserAction;
 use App\Filament\Resources\Users\PersonEmailAction;
 use App\Filament\Resources\Users\UserResource;
+use App\Filament\Resources\Users\UserRoles;
+use App\Models\User;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
 
 class EditUser extends EditRecord
 {
@@ -18,8 +22,23 @@ class EditUser extends EditRecord
         return [
             PersonEmailAction::make(),
             ...QuittoActions::user(),
-            DeleteUserAction::make(),
+            DeleteUserAction::make()
+                ->modalHeading(fn (User $record): string => (string) __('Delete :name?', ['name' => $record->name]))
+                ->before(fn (User $record) => Permissions::authorize('delete', $record)),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        Permissions::authorize('update', $record);
+
+        /** @var User $record */
+        UserRoles::fill($record, $data)->save();
+
+        return $record;
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Providers\Filament;
 
+use App\Auth\Permissions;
 use App\Identity\AdminUrl;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
@@ -52,12 +53,12 @@ class AdminPanelProvider extends PanelProvider
                 Dashboard::class,
             ])
             ->navigationItems([
-                // Admin UI of the identity provider (new tab), only with pocket-id and a browser URL.
+                // Admin UI of the identity provider (new tab), only for admins with pocket-id and a browser URL.
                 NavigationItem::make('pocket-id')
                     ->label(fn (): string => __('Manage Pocket ID'))
                     ->icon(Heroicon::OutlinedArrowTopRightOnSquare)
                     ->url(fn (): ?string => AdminUrl::get(), shouldOpenInNewTab: true)
-                    ->visible(fn (): bool => AdminUrl::get() !== null)
+                    ->visible(fn (): bool => Permissions::isAdmin() && AdminUrl::get() !== null)
                     ->sort(100),
             ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')

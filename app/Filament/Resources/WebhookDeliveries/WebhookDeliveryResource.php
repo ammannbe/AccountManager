@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\WebhookDeliveries;
 
 use App\Enums\WebhookStatus;
+use App\Filament\Concerns\AdminOnly;
 use App\Filament\Resources\WebhookDeliveries\Pages\ListWebhookDeliveries;
 use App\Jobs\DeliverWebhook;
 use App\Models\WebhookDelivery;
@@ -20,6 +21,8 @@ use Illuminate\Database\Eloquent\Model;
  */
 class WebhookDeliveryResource extends Resource
 {
+    use AdminOnly;
+
     protected static ?string $model = WebhookDelivery::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedPaperAirplane;

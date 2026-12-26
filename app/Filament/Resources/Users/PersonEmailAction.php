@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Users;
 
 use App\Accounts\PersonEmail;
 use App\Accounts\PersonEmailConflict;
+use App\Auth\Permissions;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
@@ -21,6 +22,7 @@ class PersonEmailAction
             ->label(fn (User $record): string => (string) ($record->hasEmail() ? __('Request confirmation') : __('Add email address')))
             ->icon('heroicon-o-envelope')
             ->color('gray')
+            ->authorize(fn (User $record): bool => Permissions::canManage(Permissions::actor(), $record))
             ->visible(fn (User $record): bool => app(PersonEmail::class)->canRequest($record))
             ->modalHeading(fn (User $record): string => (string) ($record->hasEmail() ? __('Request confirmation') : __('Add email address')))
             ->modalDescription(fn (User $record): string => self::description($record))
@@ -30,6 +32,8 @@ class PersonEmailAction
                 TextInput::make('email')->label(__('Email'))->email()->required()->maxLength(255),
             ])
             ->action(function (User $record, array $data, Action $action): void {
+                Permissions::authorize('update', $record);
+
                 try {
                     $registration = app(PersonEmail::class)->request($record, (string) $data['email']);
                 } catch (PersonEmailConflict $conflict) {

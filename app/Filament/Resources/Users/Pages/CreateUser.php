@@ -2,9 +2,13 @@
 
 namespace App\Filament\Resources\Users\Pages;
 
+use App\Auth\Permissions;
 use App\Billing\BillingAddress;
 use App\Filament\Resources\Users\UserResource;
+use App\Filament\Resources\Users\UserRoles;
+use App\Models\User;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Database\Eloquent\Model;
 
 class CreateUser extends CreateRecord
 {
@@ -17,5 +21,18 @@ class CreateUser extends CreateRecord
     protected function mutateFormDataBeforeCreate(array $data): array
     {
         return [...$data, ...BillingAddress::normalize($data)];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordCreation(array $data): Model
+    {
+        Permissions::authorize('create', User::class);
+
+        $user = UserRoles::fill(new User, $data);
+        $user->save();
+
+        return $user;
     }
 }

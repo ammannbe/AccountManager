@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\HouseholdImports;
 
 use App\Enums\HouseholdImportStatus;
+use App\Filament\Concerns\AdminOnly;
 use App\Filament\Resources\HouseholdImports\Pages\ListHouseholdImports;
 use App\Households\HouseholdImports;
 use App\Models\Household;
@@ -25,6 +26,8 @@ use Illuminate\Support\Facades\Auth;
  */
 class HouseholdImportResource extends Resource
 {
+    use AdminOnly;
+
     protected static ?string $model = HouseholdImport::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowDownTray;

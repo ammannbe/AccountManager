@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\RelationManagers;
 
+use App\Auth\Permissions;
 use App\Billing\Money;
 use App\Enums\QuittoInvoiceState;
 use App\Filament\Resources\QuittoInvoices\QuittoActions;
@@ -22,7 +23,8 @@ class QuittoInvoicesRelationManager extends RelationManager
 
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
-        return app(Quitto::class)->enabled()
+        return Permissions::isAdmin()
+            && app(Quitto::class)->enabled()
             && $ownerRecord instanceof User
             && ($ownerRecord->quitto_customer_id !== null || $ownerRecord->quittoInvoices()->exists())
             && parent::canViewForRecord($ownerRecord, $pageClass);

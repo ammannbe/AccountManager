@@ -2,6 +2,9 @@
 
 namespace App\Accounts;
 
+use App\Audit\Audit;
+use App\Auth\Permissions;
+use App\Enums\AuditAction;
 use App\Enums\LinkSource;
 use App\Models\Service;
 use App\Models\ServiceUser;
@@ -91,8 +94,10 @@ class PersonRegisterCsv
 
     /**
      * Checks the file and, without errors and dry run, creates or assigns the persons (manual links).
+     * With a moderator as actor, lines that move a user from or to a person the moderator does not
+     * manage are errors (App\Auth\Permissions::canManage()); the console passes no actor.
      */
-    public function import(string $contents, bool $dryRun = false): CsvImportResult
+    public function import(string $contents, bool $dryRun = false, ?User $actor = null): CsvImportResult
     {
         $result = new CsvImportResult($dryRun);
 
@@ -206,6 +211,12 @@ class PersonRegisterCsv
                 $user = User::query()->whereRaw('lower(email) = ?', [$email])->first();
             }
 
+            if ($actor !== null && ! $actor->is_admin && ! $this->mayChange($actor, $serviceUser, $user)) {
+                $result->error($line, __('You may not change the links of this person.'));
+
+                continue;
+            }
+
             if (($conflicts = $this->register->conflicts($serviceUser, $user)) !== []) {
                 $result->error($line, implode(' ', $conflicts));
 
@@ -245,7 +256,17 @@ class PersonRegisterCsv
             }
         });
 
+        app(Audit::class)->record(AuditAction::PersonsCsvImported, null, ['created' => $result->created, 'assigned' => $result->assigned, 'unchanged' => $result->unchanged]);
+
         return $result;
+    }
+
+    private function mayChange(User $actor, ServiceUser $serviceUser, ?User $target): bool
+    {
+        $current = $this->register->person($serviceUser);
+
+        return ($current === null || Permissions::canManage($actor, $current))
+            && ($target === null || Permissions::canManage($actor, $target));
     }
 
     /**
