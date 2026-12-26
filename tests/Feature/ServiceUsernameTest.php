@@ -155,8 +155,8 @@ class ServiceUsernameTest extends TestCase
         $this->assertNull($forgejo->refresh()->connector_config);
 
         // Other connectors do not get the field; their keys (also the write-only API key) stay.
-        $config = ['base_url' => 'http://wizarr:5690', 'api_key' => 'secret-key', 'server_id' => 1, 'library_ids' => ['2']];
-        $emby = Service::factory()->create(['key' => 'emby', 'connector' => 'wizarr', 'access_group' => null, 'connector_config' => $config]);
+        $config = ['base_url' => 'http://emby:8096', 'api_key' => 'secret-key', 'template_user' => '0_VORLAGE'];
+        $emby = Service::factory()->create(['key' => 'emby', 'connector' => 'emby', 'access_group' => null, 'connector_config' => $config]);
 
         Livewire::test(EditService::class, ['record' => $emby->getRouteKey()])
             ->assertFormFieldHidden('connector_config.service_username')
