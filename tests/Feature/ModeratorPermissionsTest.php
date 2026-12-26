@@ -9,6 +9,7 @@ use App\Enums\ModeratorLevel;
 use App\Filament\Resources\Services\Pages\EditService;
 use App\Filament\Resources\Services\ServiceResource;
 use App\Filament\Resources\ServiceUsers\Pages\ListServiceUsers;
+use App\Filament\Resources\ServiceUsers\ServiceUserActions;
 use App\Filament\Resources\ServiceUsers\ServiceUserResource;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
@@ -343,6 +344,16 @@ class ModeratorPermissionsTest extends TestCase
         $this->assertFalse(Permissions::canDelete($this->as['level3'], $this->as['admin']));
         $this->assertTrue(Permissions::canDelete($this->as['level3'], $this->as['level2']));
         $this->get(UserResource::getUrl('edit', ['record' => $other]))->assertForbidden();
+    }
+
+    #[DataProvider('roles')]
+    public function test_only_level_3_and_admins_delete_local_app_users(string $role): void
+    {
+        $shopping = Service::factory()->create(['key' => 'shoppinglist']);
+        $local = ServiceUser::query()->create(['service_id' => $shopping->id, 'external_id' => '1', 'email' => 'local@example.test', 'name' => 'Test Local', 'synced_at' => now()]);
+        $this->actAs($role);
+
+        $this->assertSame(in_array($role, ['admin', 'level3'], true), ServiceUserActions::mayDeleteInApp($local), $role);
     }
 
     public function test_moderators_see_only_the_person_parts_of_the_person_page(): void
