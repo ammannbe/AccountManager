@@ -47,27 +47,60 @@ class FakeIdentityProvider implements IdentityProvider
         return array_values($this->users);
     }
 
-    public function createUser(string $email, string $name, ?string $locale = null): IdentityUser
+    /** @var list<string|null> Usernames passed explicitly to createUser() (null = derived from the address). */
+    public array $requestedUsernames = [];
+
+    public function createUser(string $email, string $name, ?string $locale = null, ?string $username = null): IdentityUser
     {
+        $this->requestedUsernames[] = $username;
+
+        if ($username !== null && $this->usernameOwner($username) !== null) {
+            throw IdentityProviderException::usernameTaken($username);
+        }
+
         $id = 'idp-'.(count($this->users) + 1);
 
         $this->verified[$id] = true;
 
-        return $this->users[$id] = new IdentityUser($id, $email, $name);
+        // Like Pocket ID without a username: the local part of the address, a number when taken.
+        $derived = strtolower(explode('@', $email)[0]);
+        $base = $derived;
+
+        for ($i = 2; $this->usernameOwner($derived) !== null; $i++) {
+            $derived = $base.$i;
+        }
+
+        return $this->users[$id] = new IdentityUser($id, $email, $name, username: $username !== null ? mb_strtolower($username) : $derived);
     }
 
-    public function updateUser(string $userId, string $name, ?string $email = null): void
+    public function updateUser(string $userId, string $name, ?string $email = null, ?string $username = null): void
     {
         if ($this->failUpdates) {
             throw new IdentityProviderException('Update failed.');
         }
 
         $user = $this->users[$userId];
-        $this->users[$userId] = new IdentityUser($userId, $email ?? $user->email, $name, $user->disabled, $user->groups);
+
+        if ($username !== null && ($owner = $this->usernameOwner($username)) !== null && $owner !== $userId) {
+            throw IdentityProviderException::usernameTaken($username);
+        }
+
+        $this->users[$userId] = new IdentityUser($userId, $email ?? $user->email, $name, $user->disabled, $user->groups, $username !== null ? mb_strtolower($username) : $user->username);
 
         if ($email !== null) {
             $this->verified[$userId] = true;
         }
+    }
+
+    public function usernameOwner(string $username): ?string
+    {
+        foreach ($this->users as $user) {
+            if ($user->username !== null && mb_strtolower($user->username) === mb_strtolower($username)) {
+                return $user->id;
+            }
+        }
+
+        return null;
     }
 
     public function syncGroups(string $userId, array $groups, array $managed): void

@@ -24,12 +24,12 @@ class ManualIdentityProvider implements IdentityProvider
         return [];
     }
 
-    public function createUser(string $email, string $name, ?string $locale = null): IdentityUser
+    public function createUser(string $email, string $name, ?string $locale = null, ?string $username = null): IdentityUser
     {
         throw new LogicException('The identity provider is managed by hand.');
     }
 
-    public function updateUser(string $userId, string $name, ?string $email = null): void
+    public function updateUser(string $userId, string $name, ?string $email = null, ?string $username = null): void
     {
         // Nothing to do: the admin keeps the provider up to date.
     }

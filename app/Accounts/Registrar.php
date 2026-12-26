@@ -95,7 +95,9 @@ class Registrar
                 }
 
                 if (! $identity) {
-                    $identity = $this->provider->createUser($registration->email, $person->name ?? $registration->name, $registration->locale);
+                    // A person with a username gets exactly that one at the provider (taken → the
+                    // provider fails and everything rolls back); others keep the derived one.
+                    $identity = $this->provider->createUser($registration->email, $person->name ?? $registration->name, $registration->locale, $user->username);
                     $identityCreated = true;
                 } else {
                     // The address is verified now; the apps only link accounts by verified addresses.
