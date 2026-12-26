@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Connectors\Connectors;
 use App\Entitlements\Entitlements;
+use App\Enums\SharedContentOnDeletion;
 use App\Households\Households;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
@@ -33,6 +34,12 @@ class User extends Authenticatable implements FilamentUser
         'is_admin' => false,
     ];
 
+    /**
+     * Choice of the admin for this deletion (not stored): sent to the apps with user.deleted; null
+     * leaves it to each app's setting. Set through deleteWithSharedContent().
+     */
+    public ?SharedContentOnDeletion $sharedContentOnDeletion = null;
+
     protected static function booted(): void
     {
         // Memberships go before the user, so the apps learn about it and every household keeps an
@@ -50,6 +57,16 @@ class User extends Authenticatable implements FilamentUser
                 app(Entitlements::class)->refresh($user);
             }
         });
+    }
+
+    /**
+     * Deletes the user and tells the apps what to do with the shared contents (null = app setting).
+     */
+    public function deleteWithSharedContent(?SharedContentOnDeletion $sharedContent): ?bool
+    {
+        $this->sharedContentOnDeletion = $sharedContent;
+
+        return $this->delete();
     }
 
     /**
