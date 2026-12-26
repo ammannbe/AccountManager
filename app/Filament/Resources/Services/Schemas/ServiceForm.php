@@ -73,6 +73,10 @@ class ServiceForm
                             ->label(__('Moderators may grant access'))
                             ->helperText(__('On: moderators from level 2 may grant and approve access to this service. Off: only admins. Admins can always grant.'))
                             ->default(false),
+                        Toggle::make('invitation_default')
+                            ->label(__('Preselected in invitations'))
+                            ->helperText(__('On: new invitations offer this service preselected; the person inviting can change it per invitation. Moderators only offer services with «Moderators may grant access».'))
+                            ->default(false),
                         Toggle::make('visible')->label(__('Visible in the portal'))->default(true),
                     ]),
                 Section::make(__('Connector'))

@@ -2,10 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Accounts\Invitations;
 use App\Auth\Permissions;
 use App\Entitlements\Entitlements;
 use App\Enums\AccountStatus;
 use App\Enums\ModeratorLevel;
+use App\Filament\Resources\AccountInvitations\AccountInvitationResource;
+use App\Filament\Resources\AccountInvitations\Pages\ListAccountInvitations;
 use App\Filament\Resources\Services\Pages\EditService;
 use App\Filament\Resources\Services\ServiceResource;
 use App\Filament\Resources\ServiceUsers\Pages\ListServiceUsers;
@@ -17,6 +20,7 @@ use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Filament\Resources\Users\RelationManagers\ServiceAccountsRelationManager;
 use App\Filament\Resources\Users\RelationManagers\SubscriptionsRelationManager;
 use App\Filament\Resources\Users\UserResource;
+use App\Models\AccountInvitation;
 use App\Models\Registration;
 use App\Models\Service;
 use App\Models\ServiceAccount;
@@ -121,13 +125,15 @@ class ModeratorPermissionsTest extends TestCase
     public function test_every_resource_is_limited_to_the_abilities_of_the_role(string $role): void
     {
         $this->actAs($role);
-        // Only the person area is open to moderators (from level 2); everything else stays with the admins.
+        // Only the person area is open to moderators (from level 2) and the invitations to every level;
+        // everything else stays with the admins.
         $personArea = [UserResource::class, ServiceUserResource::class];
 
         foreach (Filament::getPanel('admin')->getResources() as $resource) {
             $expected = match ($role) {
                 'admin' => $resource::canAccess(),
-                'level2', 'level3' => in_array($resource, $personArea, true),
+                'level1' => $resource === AccountInvitationResource::class,
+                'level2', 'level3' => in_array($resource, [...$personArea, AccountInvitationResource::class], true),
                 default => false,
             };
 
@@ -144,17 +150,97 @@ class ModeratorPermissionsTest extends TestCase
         }
     }
 
-    public function test_level_1_gets_a_friendly_empty_state_and_no_person_area(): void
+    public function test_level_1_gets_the_invitations_and_no_person_area(): void
     {
         $this->actAs('level1');
 
         $this->get(Filament::getPanel('admin')->getUrl())
             ->assertOk()
-            ->assertSee('Invitations follow')
+            ->assertSee('Create invitation')
+            ->assertSee(AccountInvitationResource::getUrl())
             ->assertDontSee(UserResource::getUrl())
             ->assertDontSee(ServiceResource::getUrl());
+        $this->get(AccountInvitationResource::getUrl())->assertOk();
         $this->get(UserResource::getUrl())->assertForbidden();
         $this->get(ServiceUserResource::getUrl())->assertForbidden();
+    }
+
+    /**
+     * @return array<string, array{string, bool, bool, bool, bool}>
+     */
+    public static function invitationCases(): array
+    {
+        // role => [create, see others, act on others, offer a locked service]
+        return [
+            'admin' => ['admin', true, true, true, true],
+            'level 1' => ['level1', true, false, false, false],
+            'level 2' => ['level2', true, true, false, false],
+            'level 3' => ['level3', true, true, false, false],
+            'plain user' => ['user', false, false, false, false],
+        ];
+    }
+
+    #[DataProvider('invitationCases')]
+    public function test_invitation_abilities_per_role(string $role, bool $create, bool $seeOthers, bool $actOnOthers, bool $offerLocked): void
+    {
+        $this->fakeIdentityProvider();
+        $actor = $this->as[$role];
+        $this->assertNotNull($actor);
+        $foreign = $this->invitationBy($this->as['level3']);
+        $this->actAs($role);
+
+        $this->assertSame($create, $actor->can(Permissions::INVITE), 'create');
+        $this->assertSame($create, AccountInvitationResource::canAccess(), 'resource');
+        $this->assertSame($seeOthers, AccountInvitationResource::getEloquentQuery()->whereKey($foreign->id)->exists(), 'see others');
+        $this->assertSame($actOnOthers || $role === 'level3', Permissions::canManageInvitation($actor, $foreign), 'act on others');
+        $this->assertSame($offerLocked, Permissions::canOfferService($actor, $this->locked), 'offer locked');
+        $this->assertSame($create, Permissions::canOfferService($actor, $this->released), 'offer released');
+        $this->assertSame($role === 'admin', $actor->can(Permissions::SET_USERNAME), 'username');
+    }
+
+    public function test_level_1_lists_and_changes_only_its_own_invitations(): void
+    {
+        $this->fakeIdentityProvider();
+        $own = $this->invitationBy($this->as['level1']);
+        $foreign = $this->invitationBy($this->as['level2']);
+        $this->actAs('level1');
+
+        Livewire::test(ListAccountInvitations::class)
+            ->assertCanSeeTableRecords([$own])
+            ->assertCanNotSeeTableRecords([$foreign])
+            ->callAction(TestAction::make('revoke')->table($own));
+        $this->assertNotNull($own->fresh()?->revoked_at);
+
+        // A crafted call on somebody else's invitation finds nothing, and the service refuses it too.
+        Livewire::test(ListAccountInvitations::class)
+            ->call('mountAction', 'revoke', [], ['table' => true, 'recordKey' => (string) $foreign->id])
+            ->call('callMountedAction');
+        $this->assertNull($foreign->fresh()?->revoked_at);
+        $this->assertThrows(fn () => app(Invitations::class)->revoke($foreign), AuthorizationException::class);
+        $this->assertThrows(fn () => app(Invitations::class)->extend($foreign, 7), AuthorizationException::class);
+        $this->assertThrows(fn () => app(Invitations::class)->renewLink($foreign), AuthorizationException::class);
+        $this->assertNull($foreign->fresh()?->revoked_at);
+
+        // Level 2 sees it, but acting stays with the creator and the admins.
+        $this->actAs('level2');
+        Livewire::test(ListAccountInvitations::class)
+            ->assertCanSeeTableRecords([$own, $foreign])
+            ->assertActionHidden(TestAction::make('revoke')->table($own))
+            ->assertActionVisible(TestAction::make('revoke')->table($foreign));
+
+        $this->actAs('user');
+        $this->get(AccountInvitationResource::getUrl())->assertForbidden();
+    }
+
+    private function invitationBy(?User $creator): AccountInvitation
+    {
+        $invitation = new AccountInvitation;
+        $invitation->token_hash = AccountInvitation::hash(AccountInvitation::newToken());
+        $invitation->created_by = $creator?->id;
+        $invitation->expires_at = now()->addDays(7);
+        $invitation->save();
+
+        return $invitation;
     }
 
     public function test_level_2_sees_only_the_person_area_in_the_navigation(): void
