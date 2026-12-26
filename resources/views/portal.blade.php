@@ -51,8 +51,9 @@
                         @if ($service->openUrl() && ! $external?->url)
                             <x-button :href="$service->openUrl()" secondary>{{ __('Open :service', ['service' => $service->name]) }}</x-button>
                         @endif
-                        @if ($account->external_username)
-                            <p class="mt-2 text-sm text-stone-600">{{ __('Username: :name', ['name' => $account->external_username]) }}</p>
+                        @php $username = $account->serviceUsername(); @endphp
+                        @if ($username)
+                            <p class="mt-2 text-sm text-stone-600">{{ __('Username: :name', ['name' => $username]) }}</p>
                         @endif
                         @php $unlocked = $entitlements[$service->id] ?? null; @endphp
                         @if ($unlocked && ($unlocked['subscriptions']->isNotEmpty() || $unlocked['features']->isNotEmpty()))

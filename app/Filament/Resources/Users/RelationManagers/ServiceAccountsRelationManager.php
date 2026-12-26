@@ -86,7 +86,7 @@ class ServiceAccountsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->with('service'))
+            ->modifyQueryUsing(fn (Builder $query) => $query->with(['service', 'user']))
             ->columns([
                 TextColumn::make('service.name')->label(__('Service')),
                 TextColumn::make('status')->label(__('Status'))->badge(),
@@ -101,7 +101,11 @@ class ServiceAccountsRelationManager extends RelationManager
                     ->color(fn (ServiceAccount $record): string => app(Connectors::class)->status($record)->color ?? 'gray')
                     ->placeholder('–'),
                 IconColumn::make('is_admin')->label(__('Admin'))->boolean(),
-                TextColumn::make('external_username')->label(__('Username in the service')),
+                TextColumn::make('external_username')
+                    ->label(__('Username in the service'))
+                    ->state(fn (ServiceAccount $record): ?string => $record->serviceUsername())
+                    // Not entered on the account: the service uses the person's username.
+                    ->description(fn (ServiceAccount $record): ?string => blank($record->external_username) && $record->serviceUsername() !== null ? (string) __('Username in the account') : null),
                 TextColumn::make('approved_at')->label(__('Approved'))->dateTime()->placeholder('–'),
                 TextColumn::make('created_at')->label(__('Requested at'))->dateTime(),
             ])

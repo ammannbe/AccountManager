@@ -28,6 +28,13 @@ class Service extends Model
     use HasFactory;
 
     /**
+     * connector_config.service_username: none (default, nothing shown) or account.
+     */
+    public const USERNAME_NONE = 'none';
+
+    public const USERNAME_FROM_ACCOUNT = 'account';
+
+    /**
      * The secret is set only through rotateSecret(); the connector config holds API keys.
      *
      * @var list<string>
@@ -104,6 +111,16 @@ class Service extends Model
     public function connectorSetting(string $key, mixed $default = null): mixed
     {
         return data_get($this->connector_config ?? [], $key, $default);
+    }
+
+    /**
+     * The app logs in through the identity provider and takes the person's username (Pocket ID) as
+     * its user name (connector_config.service_username = account), e.g. Forgejo with USERNAME =
+     * nickname. Only shown, never sent anywhere.
+     */
+    public function usesAccountUsername(): bool
+    {
+        return $this->connector === ConnectorRegistry::DEFAULT && $this->connectorSetting('service_username') === self::USERNAME_FROM_ACCOUNT;
     }
 
     /**

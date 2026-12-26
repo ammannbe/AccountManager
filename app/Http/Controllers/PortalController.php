@@ -17,7 +17,7 @@ class PortalController extends Controller
     {
         /** @var User $user */
         $user = $request->user();
-        $accounts = $user->serviceAccounts()->with('service')->get()->keyBy('service_id');
+        $accounts = $user->serviceAccounts()->with('service')->get()->each->setRelation('user', $user)->keyBy('service_id');
 
         return view('portal', [
             'services' => Service::query()->listed()->get(),

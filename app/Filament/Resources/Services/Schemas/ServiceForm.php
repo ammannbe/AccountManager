@@ -90,6 +90,17 @@ class ServiceForm
                             ->required()
                             ->live()
                             ->columnSpanFull(),
+                        Select::make('connector_config.service_username')
+                            ->label(__('Username in the service'))
+                            ->options([
+                                Service::USERNAME_NONE => __('Not shown'),
+                                Service::USERNAME_FROM_ACCOUNT => __('Username in the account (Pocket ID)'),
+                            ])
+                            ->default(Service::USERNAME_NONE)
+                            ->selectablePlaceholder(false)
+                            ->helperText(__('Shown to the person in the portal and to admins on the person page, unless a username is entered on the account. Only choose «Username in the account» if the service really uses the Pocket ID username as its user id (e.g. Forgejo with USERNAME = nickname). Nextcloud with --mapping-uid=sub uses the Pocket ID user id: leave it off there; changing the mapping of a running Nextcloud creates new accounts (see docs/nextcloud-forgejo.md).'))
+                            ->columnSpanFull()
+                            ->visible(fn (Get $get): bool => $get('connector') === ConnectorRegistry::DEFAULT),
                         TextInput::make('connector_config.base_url')
                             ->label(__('Wizarr URL'))
                             ->helperText(__('Reachable from the AccountManager, e.g. https://invite.example.com or an internal address.'))
@@ -210,6 +221,7 @@ class ServiceForm
     public static function fillConnector(array $data, Service $record): array
     {
         $data['connector_config'] = Arr::except($record->connector_config ?? [], ['api_key']);
+        $data['connector_config']['service_username'] ??= Service::USERNAME_NONE;
 
         return $data;
     }
@@ -224,6 +236,11 @@ class ServiceForm
     {
         $config = array_filter((array) ($data['connector_config'] ?? []), fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []);
         $apiKey = trim((string) ($data['wizarr_api_key'] ?? ''));
+
+        // The default is not stored, so services keep their config as before.
+        if (($config['service_username'] ?? null) === Service::USERNAME_NONE) {
+            unset($config['service_username']);
+        }
 
         if (($data['connector'] ?? null) === 'wizarr') {
             $config['api_key'] = $apiKey !== '' ? $apiKey : $record?->connectorSetting('api_key');
