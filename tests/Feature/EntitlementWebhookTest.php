@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Accounts\Access;
 use App\Enums\AccountStatus;
+use App\Enums\SharedContentOnDeletion;
 use App\Enums\SubscriptionStatus;
 use App\Filament\Resources\Plans\Pages\EditPlan;
 use App\Filament\Resources\Users\Pages\EditUser;
@@ -24,6 +25,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class EntitlementWebhookTest extends TestCase
@@ -271,6 +273,79 @@ class EntitlementWebhookTest extends TestCase
         $this->assertSame(3, WebhookDelivery::query()->where('event', 'user.deleted')->count());
 
         Http::assertSent(fn (Request $request): bool => ! str_contains($request->body(), 'anna@example.com') && ! str_contains($request->body(), 'Anna Muster'));
+    }
+
+    public function test_the_delete_dialog_offers_the_shared_content_choice_with_the_app_default(): void
+    {
+        $recipes = Service::factory()->create(['name' => 'RecipeManager', 'webhook_url' => 'https://recipes.example.com/hook']);
+        $recipes->rotateSecret();
+        $quiet = Service::factory()->create(['name' => 'Without webhook', 'webhook_url' => null]);
+        $user = $this->user();
+        ServiceAccount::factory()->for($user)->for($recipes)->create();
+        ServiceAccount::factory()->for($user)->for($quiet)->create();
+
+        $this->actingAs(User::factory()->admin()->create());
+        Filament::setCurrentPanel('admin');
+        Livewire::test(EditUser::class, ['record' => $user->getRouteKey()])
+            ->mountAction('delete')
+            ->assertSchemaStateSet(['shared_content' => 'default'])
+            ->assertMountedActionModalSee(['Shared contents in the apps', 'Hand over (to another member)', 'App default', 'Private contents', 'Notified apps: ', 'RecipeManager'])
+            ->assertMountedActionModalDontSee('Without webhook');
+
+        $this->assertNotNull($user->fresh());
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function sharedContentChoices(): array
+    {
+        return ['transfer' => ['transfer'], 'delete' => ['delete']];
+    }
+
+    #[DataProvider('sharedContentChoices')]
+    public function test_the_chosen_handling_of_shared_contents_goes_with_user_deleted(string $choice): void
+    {
+        $user = $this->user();
+
+        $this->actingAs(User::factory()->admin()->create());
+        Filament::setCurrentPanel('admin');
+        Livewire::test(EditUser::class, ['record' => $user->getRouteKey()])
+            ->callAction('delete', data: ['shared_content' => $choice])
+            ->assertHasNoActionErrors();
+
+        $this->assertNull($user->fresh());
+        $events = $this->events('user.deleted');
+        $this->assertCount(1, $events);
+        $this->assertSame(['user' => ['sub' => 'sub-anna'], 'shared_content' => $choice], $events[0]['data']);
+    }
+
+    public function test_the_app_default_sends_no_shared_content_and_unknown_values_are_refused(): void
+    {
+        $user = $this->user();
+
+        $this->actingAs(User::factory()->admin()->create());
+        Filament::setCurrentPanel('admin');
+        Livewire::test(EditUser::class, ['record' => $user->getRouteKey()])
+            ->callAction('delete', data: ['shared_content' => 'archive'])
+            ->assertHasActionErrors(['shared_content']);
+        $this->assertNotNull($user->fresh());
+
+        Livewire::test(EditUser::class, ['record' => $user->getRouteKey()])
+            ->callAction('delete', data: ['shared_content' => 'default'])
+            ->assertHasNoActionErrors();
+
+        $this->assertNull($user->fresh());
+        $this->assertSame(['user' => ['sub' => 'sub-anna']], $this->events('user.deleted')[0]['data']);
+    }
+
+    public function test_deleting_in_code_without_a_choice_sends_only_the_sub(): void
+    {
+        $this->user()->delete();
+        $this->assertSame(['user' => ['sub' => 'sub-anna']], $this->events('user.deleted')[0]['data']);
+
+        $this->user('sub-ben')->deleteWithSharedContent(SharedContentOnDeletion::Transfer);
+        $this->assertSame(['user' => ['sub' => 'sub-ben'], 'shared_content' => 'transfer'], $this->events('user.deleted')[1]['data']);
     }
 
     public function test_users_without_identity_send_no_user_deleted(): void

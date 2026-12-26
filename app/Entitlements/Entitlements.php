@@ -137,7 +137,9 @@ class Entitlements
 
     /**
      * The user is being deleted: every app where they have or had an account gets user.deleted
-     * (only the sub); the apps delete the user and their private contents.
+     * (only the sub, plus `shared_content` transfer|delete when the admin chose one for this
+     * deletion; without it each app follows its own setting); the apps delete the user and their
+     * private contents.
      */
     public function userDeleted(User $user): void
     {
@@ -145,7 +147,13 @@ class Entitlements
             return;
         }
 
-        $this->webhooks->send(self::USER_DELETED, ['user' => ['sub' => $user->oidc_sub]], $this->servicesOf($user));
+        $data = ['user' => ['sub' => $user->oidc_sub]];
+
+        if ($user->sharedContentOnDeletion !== null) {
+            $data['shared_content'] = $user->sharedContentOnDeletion->value;
+        }
+
+        $this->webhooks->send(self::USER_DELETED, $data, $this->servicesOf($user));
     }
 
     /**
@@ -259,6 +267,20 @@ class Entitlements
         return Feature::query()->where(fn (Builder $query) => $query
             ->whereHas('grants', fn (Builder $grants) => $grants->where('user_id', $user->id))
             ->orWhereHas('plans', fn (Builder $plans) => $plans->whereHas('subscriptions', fn ($subscriptions) => $subscriptions->where('user_id', $user->id)->effective())));
+    }
+
+    /**
+     * The apps that get user.deleted when this user is deleted (with a webhook), for the dialog.
+     *
+     * @return Collection<int, Service>
+     */
+    public function deletionRecipients(User $user): Collection
+    {
+        if ($user->oidc_sub === null) {
+            return new Collection;
+        }
+
+        return $this->servicesOf($user)->filter(fn (Service $service): bool => $service->receivesWebhooks())->values();
     }
 
     /**

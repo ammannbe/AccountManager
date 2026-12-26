@@ -9,6 +9,7 @@ use App\Entitlements\Entitlements;
 use App\Enums\AuditAction;
 use App\Enums\LoginState;
 use App\Enums\ModeratorLevel;
+use App\Enums\SharedContentOnDeletion;
 use App\Households\Households;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
@@ -40,6 +41,12 @@ class User extends Authenticatable implements FilamentUser
     protected $attributes = [
         'is_admin' => false,
     ];
+
+    /**
+     * Choice of the admin for this deletion (not stored): sent to the apps with user.deleted; null
+     * leaves it to each app's setting. Set through deleteWithSharedContent().
+     */
+    public ?SharedContentOnDeletion $sharedContentOnDeletion = null;
 
     protected static function booted(): void
     {
@@ -101,6 +108,16 @@ class User extends Authenticatable implements FilamentUser
                 'to' => $user->moderator_level?->value,
             ]);
         }
+    }
+
+    /**
+     * Deletes the user and tells the apps what to do with the shared contents (null = app setting).
+     */
+    public function deleteWithSharedContent(?SharedContentOnDeletion $sharedContent): ?bool
+    {
+        $this->sharedContentOnDeletion = $sharedContent;
+
+        return $this->delete();
     }
 
     /**
