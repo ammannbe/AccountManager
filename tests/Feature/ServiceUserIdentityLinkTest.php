@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Accounts\PersonRegister;
 use App\Enums\AuditAction;
 use App\Enums\LinkSource;
+use App\Filament\Resources\ServiceUsers\Pages\ListServiceUsers;
 use App\Models\AuditLog;
 use App\Models\Service;
 use App\Models\ServiceUser;
 use App\Models\User;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
@@ -16,6 +18,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 /**
@@ -148,6 +151,7 @@ class ServiceUserIdentityLinkTest extends TestCase
         $row = $this->fresh($local);
         $this->assertSame($this->anna->id, $row->user_id);
         $this->assertSame(LinkSource::Manual, $row->link_source);
+        $this->assertSame('Identity without person', $row->linkHint());
         $this->assertSame(0, $this->replacedEntries());
     }
 
@@ -258,6 +262,35 @@ class ServiceUserIdentityLinkTest extends TestCase
         $this->assertNull($this->fresh($computed)->link_replaced_at);
         $this->assertSame($this->berta->id, $this->personOf($computed));
         $this->assertSame(1, $this->replacedEntries());
+    }
+
+    public function test_the_list_shows_the_hints(): void
+    {
+        Filament::setCurrentPanel('admin');
+        $this->actingAs(User::factory()->admin()->create(['name' => 'Test Admin']));
+        $replaced = $this->report('1', 'shared@example.test');
+        $this->register->assign($replaced, $this->anna);
+        $unknown = $this->report('2', 'other@example.test');
+        $this->register->assign($unknown, $this->anna);
+        $this->reportOne(['id' => '1', 'email' => 'shared@example.test', 'oidc_sub' => 'sub-berta']);
+        $this->reportOne(['id' => '2', 'email' => 'other@example.test', 'oidc_sub' => 'sub-nobody']);
+
+        $this->assertSame(0, AuditLog::query()->whereNotNull('actor_id')->where('action', AuditAction::ServiceUserIdentityReplaced)->count());
+
+        Livewire::test(ListServiceUsers::class)
+            ->assertTableColumnStateSet('link', 'Automatic (computed)', $replaced)
+            ->assertTableColumnHasDescription('link', 'Assignment replaced by the identity', $replaced)
+            ->assertTableColumnStateSet('link', 'Manual', $unknown)
+            ->assertTableColumnHasDescription('link', 'Identity without person', $unknown);
+
+        // The hint ends after REPLACED_HINT_DAYS or with the next assign or detach.
+        $this->travel(PersonRegister::REPLACED_HINT_DAYS + 1)->days();
+        $this->assertNull($this->fresh($replaced)->linkHint());
+        $this->travelBack();
+        $this->travelTo(Carbon::parse('2026-12-27 10:05'));
+        $this->assertNotNull($this->fresh($replaced)->linkHint());
+        $this->register->unlink($this->fresh($replaced));
+        $this->assertNull($this->fresh($replaced)->link_replaced_at);
     }
 
     public function test_the_migration_rolls_back_and_forth(): void

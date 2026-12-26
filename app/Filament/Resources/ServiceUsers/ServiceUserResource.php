@@ -66,7 +66,7 @@ class ServiceUserResource extends Resource
         /** @var Builder<ServiceUser> $query */
         $query = parent::getEloquentQuery();
 
-        return $query->withMatchedUser()->with(['service', 'matchedUser']);
+        return $query->withMatchedUser()->withIdentityUser()->with(['service', 'matchedUser']);
     }
 
     public static function table(Table $table): Table
@@ -92,7 +92,8 @@ class ServiceUserResource extends Resource
                     ->label(__('Assignment'))
                     ->state(fn (ServiceUser $record): ?string => ServiceUserActions::linkLabel($record))
                     ->badge()
-                    ->color(fn (ServiceUser $record): string => $record->link_source?->getColor() ?? 'gray')
+                    ->color(fn (ServiceUser $record): string => $record->linkHint() !== null ? 'warning' : ($record->link_source?->getColor() ?? 'gray'))
+                    ->description(fn (ServiceUser $record): ?string => $record->linkHint())
                     ->placeholder('–'),
                 TextColumn::make('suggestion')
                     ->label(__('Suggestion'))

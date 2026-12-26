@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Accounts\PersonRegister;
 use App\Enums\LinkSource;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -28,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $external_created_at
  * @property Carbon $synced_at
  * @property int|null $matched_user_id only with the scope withMatchedUser()
+ * @property int|null $identity_user_id only with the scope withIdentityUser()
  */
 class ServiceUser extends Model
 {
@@ -44,6 +46,7 @@ class ServiceUser extends Model
             'synced_at' => 'datetime',
             'link_replaced_at' => 'datetime',
             'matched_user_id' => 'integer',
+            'identity_user_id' => 'integer',
             'link_source' => LinkSource::class,
         ];
     }
@@ -106,6 +109,42 @@ class ServiceUser extends Model
         }
 
         return $query->selectSub(self::matchedUserIdSql(), 'matched_user_id');
+    }
+
+    /**
+     * Adds `identity_user_id`: the person with the reported `oidc_sub` (for linkHint()).
+     *
+     * @param  Builder<ServiceUser>  $query
+     * @return Builder<ServiceUser>
+     */
+    public function scopeWithIdentityUser(Builder $query): Builder
+    {
+        if ($query->getQuery()->columns === null) {
+            $query->select('service_users.*');
+        }
+
+        return $query->selectSub('select identity.id from users identity where identity.oidc_sub = service_users.oidc_sub limit 1', 'identity_user_id');
+    }
+
+    /**
+     * Hint for the panel: the identity replaced the stored link (for REPLACED_HINT_DAYS), or the app
+     * reports an identity no person has while a stored link decides.
+     */
+    public function linkHint(): ?string
+    {
+        if ($this->link_replaced_at !== null && $this->link_replaced_at->greaterThan(now()->subDays(PersonRegister::REPLACED_HINT_DAYS))) {
+            return (string) __('Assignment replaced by the identity');
+        }
+
+        if ($this->oidc_sub === null || ! $this->hasStoredLink()) {
+            return null;
+        }
+
+        $known = array_key_exists('identity_user_id', $this->getAttributes())
+            ? $this->identity_user_id !== null
+            : User::query()->where('oidc_sub', $this->oidc_sub)->exists();
+
+        return $known ? null : (string) __('Identity without person');
     }
 
     /**

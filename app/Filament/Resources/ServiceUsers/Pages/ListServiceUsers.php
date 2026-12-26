@@ -12,7 +12,7 @@ class ListServiceUsers extends ListRecords
 
     public function getSubheading(): ?string
     {
-        return (string) __('Users the apps report, also local ones without an account here. A manual assignment wins; otherwise matched by the identity provider ID, then by the email address.');
+        return (string) __('Users the apps report, also local ones without an account here. A stored assignment wins until the app reports a new identity provider ID; otherwise matched by that ID, then by the email address.');
     }
 
     protected function getHeaderActions(): array
