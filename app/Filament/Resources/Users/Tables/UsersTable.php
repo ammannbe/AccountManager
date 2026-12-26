@@ -3,10 +3,14 @@
 namespace App\Filament\Resources\Users\Tables;
 
 use App\Enums\AccountStatus;
+use App\Enums\LoginState;
+use App\Models\Registration;
+use App\Models\User;
 use Filament\Actions\EditAction;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\Filter;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 
@@ -15,16 +19,25 @@ class UsersTable
     public static function configure(Table $table): Table
     {
         return $table
+            // One subquery instead of a query per row for the login state.
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->withExists(['registrations as has_pending_email' => self::pending(...)]))
             ->defaultSort('name')
             ->columns([
                 TextColumn::make('name')->label(__('Name'))->searchable()->sortable(),
                 TextColumn::make('email')->label(__('Email'))->searchable()->placeholder(__('no email address')),
                 TextColumn::make('serviceAccounts.service.name')->label(__('Services'))->badge(),
-                IconColumn::make('oidc_sub')->label(__('Linked'))->boolean()->getStateUsing(fn ($record): bool => $record->oidc_sub !== null),
+                TextColumn::make('login_state')
+                    ->label(__('Login'))
+                    ->state(fn (User $record): LoginState => $record->loginState())
+                    ->badge(),
                 IconColumn::make('is_admin')->label(__('Admin'))->boolean(),
                 TextColumn::make('created_at')->label(__('Created'))->date()->sortable(),
             ])
             ->filters([
+                SelectFilter::make('login_state')
+                    ->label(__('Login'))
+                    ->options(LoginState::class)
+                    ->query(fn (Builder $query, array $data): Builder => self::filterLoginState($query, $data['value'] ?? null)),
                 Filter::make('requested')
                     ->label(__('Open requests'))
                     ->query(fn (Builder $query): Builder => $query->whereHas('serviceAccounts', fn (Builder $accounts) => $accounts->where('status', AccountStatus::Requested))),
@@ -32,5 +45,32 @@ class UsersTable
             ->recordActions([
                 EditAction::make(),
             ]);
+    }
+
+    /**
+     * Open confirmations of an address an admin added.
+     *
+     * @param  Builder<Registration>  $registrations
+     * @return Builder<Registration>
+     */
+    private static function pending(Builder $registrations): Builder
+    {
+        return $registrations->pending();
+    }
+
+    /**
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    private static function filterLoginState(Builder $query, mixed $value): Builder
+    {
+        $pending = self::pending(...);
+
+        return match (LoginState::tryFrom((string) $value)) {
+            LoginState::Account => $query->where(fn (Builder $login) => $login->whereNotNull('oidc_sub')->orWhereNotNull('password')),
+            LoginState::Pending => $query->whereNull('oidc_sub')->whereNull('password')->whereHas('registrations', $pending),
+            LoginState::Listed => $query->whereNull('oidc_sub')->whereNull('password')->whereDoesntHave('registrations', $pending),
+            null => $query,
+        };
     }
 }

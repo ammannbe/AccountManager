@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Accounts\PersonEmailConflict;
 use App\Accounts\Registrar;
 use App\Http\Requests\StartRegistrationRequest;
 use App\Identity\IdentityProvider;
@@ -68,6 +69,9 @@ class RegistrationController extends Controller
             Log::error('Registration failed at the identity provider', ['exception' => $exception->getMessage()]);
 
             return view('registrations.failed', ['service' => $registration->service]);
+        } catch (PersonEmailConflict) {
+            // Only for addresses an admin added: the link owner holds the address, an admin sorts it out.
+            return view('registrations.failed', ['service' => $registration->service, 'conflict' => true]);
         }
 
         return view('registrations.done', ['result' => $result, 'service' => $registration->service]);

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Users\Schemas;
 use App\Billing\BillingAddress;
 use App\Billing\BillingConfig;
 use App\Entitlements\Entitlements;
+use App\Enums\LoginState;
 use App\Models\User;
 use App\Rules\QrBillText;
 use Closure;
@@ -32,7 +33,19 @@ class UserForm
                     ->unique(ignoreRecord: true)
                     // Admins need an address (emergency login); an address is never removed here.
                     ->required(fn (Get $get, ?User $record): bool => (bool) $get('is_admin') || $record?->hasEmail() === true)
-                    ->helperText(fn (?User $record): ?string => $record?->hasEmail() ? null : (string) __('Optional. Without an address the person is only listed: no login, only services without an email requirement. Admins need one.')),
+                    // A listed person gets an address only through «Add email address» (confirmed by mail).
+                    ->disabled(fn (?User $record): bool => $record !== null && ! $record->hasEmail())
+                    ->helperText(fn (?User $record): ?string => match (true) {
+                        $record === null => (string) __('Optional. Without an address the person is only listed: no login, only services without an email requirement. Admins need one.'),
+                        ! $record->hasEmail() => (string) __('Listed only, no login. «Add email address» sends the person a link to confirm one.'),
+                        default => null,
+                    }),
+                TextEntry::make('login_state')
+                    ->label(__('Login'))
+                    ->visibleOn('edit')
+                    ->state(fn (?User $record): ?LoginState => $record?->loginState())
+                    ->badge()
+                    ->helperText(fn (?User $record): ?string => self::loginHint($record)),
                 TextInput::make('oidc_sub')
                     ->label(__('Identity provider ID'))
                     ->helperText(__('Set by the registration or the import; only change it by hand in the reduced mode.'))
@@ -76,6 +89,18 @@ class UserForm
                             ->state(fn (?User $record): array => $record ? self::entitlements($record) : []),
                     ]),
             ]);
+    }
+
+    private static function loginHint(?User $record): ?string
+    {
+        return match ($record?->loginState()) {
+            LoginState::Listed => (string) __('No login, only services without an email requirement.'),
+            LoginState::Pending => (string) __('Waiting for the confirmation of :email (until :date).', [
+                'email' => $record->pendingEmailRegistration()?->email,
+                'date' => $record->pendingEmailRegistration()?->expires_at->isoFormat('L'),
+            ]),
+            default => null,
+        };
     }
 
     /**

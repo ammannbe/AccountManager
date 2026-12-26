@@ -5,17 +5,24 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 
 /**
  * A self-registration for an account, optionally with a service, waiting for the e-mail
- * confirmation (double opt-in).
+ * confirmation (double opt-in). With `user_id` an admin added the address to that person
+ * (App\Accounts\PersonEmail); confirming sets it there.
+ *
+ * @property int|null $user_id
+ * @property string $email
+ * @property Carbon $expires_at
+ * @property Carbon|null $confirmed_at
  */
 class Registration extends Model
 {
     public const LIFETIME_DAYS = 7;
 
-    protected $fillable = ['service_id', 'email', 'name', 'locale', 'token_hash', 'expires_at', 'confirmed_at'];
+    protected $fillable = ['service_id', 'user_id', 'email', 'name', 'locale', 'token_hash', 'expires_at', 'confirmed_at'];
 
     /**
      * @return array<string, string>
@@ -34,6 +41,16 @@ class Registration extends Model
     public function service(): BelongsTo
     {
         return $this->belongsTo(Service::class);
+    }
+
+    /**
+     * The person an admin added the address to (null for self-registrations).
+     *
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 
     public static function newToken(): string

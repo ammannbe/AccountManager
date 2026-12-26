@@ -3,6 +3,7 @@
 namespace App\Accounts;
 
 use App\Identity\IdentityProvider;
+use App\Identity\IdentityProviderException;
 use App\Jobs\SyncUserGroups;
 use App\Models\Registration;
 use App\Models\Service;
@@ -22,6 +23,7 @@ class Registrar
     public function __construct(
         private readonly IdentityProvider $provider,
         private readonly Access $access,
+        private readonly PersonEmail $personEmail,
     ) {}
 
     /**
@@ -59,11 +61,25 @@ class Registrar
 
     /**
      * Confirms the e-mail address: user, identity and (with a service) the service account are created.
+     * For an address an admin added to a person (PersonEmail) the address is set on that person.
+     *
+     * @throws PersonEmailConflict when another person got the address (or its identity) meanwhile
+     * @throws IdentityProviderException when the provider fails (everything is rolled back)
      */
     public function confirm(Registration $registration): RegistrationResult
     {
         [$user, $account, $identityCreated] = DB::transaction(function () use ($registration): array {
-            $user = User::query()->whereRaw('LOWER(email) = ?', [$registration->email])->first()
+            $person = $registration->user_id !== null ? User::query()->lockForUpdate()->find($registration->user_id) : null;
+
+            if ($person !== null) {
+                // An admin added the address to this person (PersonEmail): it is the person's now.
+                $this->personEmail->ensureAvailable($person, $registration->email);
+                $person->email = $registration->email;
+                $person->email_verified_at = now();
+            }
+
+            $user = $person
+                ?? User::query()->whereRaw('LOWER(email) = ?', [$registration->email])->first()
                 ?? new User(['email' => $registration->email, 'name' => $registration->name]);
 
             $user->email_verified_at ??= now();
@@ -73,8 +89,13 @@ class Registrar
             if ($user->oidc_sub === null && $this->provider->manages()) {
                 $identity = $this->provider->findUserByEmail($registration->email);
 
+                if ($identity && $person !== null) {
+                    // The identity must not belong to another person already.
+                    $this->personEmail->ensureAvailable($person, $registration->email, $identity->id);
+                }
+
                 if (! $identity) {
-                    $identity = $this->provider->createUser($registration->email, $registration->name, $registration->locale);
+                    $identity = $this->provider->createUser($registration->email, $person->name ?? $registration->name, $registration->locale);
                     $identityCreated = true;
                 } else {
                     // The address is verified now; the apps only link accounts by verified addresses.

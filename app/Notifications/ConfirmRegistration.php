@@ -13,7 +13,10 @@ class ConfirmRegistration extends Notification implements ShouldQueue
 {
     use Queueable;
 
-    public function __construct(public ?Service $service, public string $token, ?string $locale = null)
+    /**
+     * @param  bool  $addedByAdmin  an admin added the address to a listed person (App\Accounts\PersonEmail)
+     */
+    public function __construct(public ?Service $service, public string $token, ?string $locale = null, public bool $addedByAdmin = false)
     {
         $this->locale($locale ?? app()->getLocale());
     }
@@ -28,6 +31,14 @@ class ConfirmRegistration extends Notification implements ShouldQueue
 
     public function toMail(object $notifiable): MailMessage
     {
+        if ($this->addedByAdmin) {
+            return (new MailMessage)
+                ->subject(__('Confirm your email address'))
+                ->line(__('An admin of :app added this email address for you. Please confirm it to set up your account.', ['app' => config('app.name')]))
+                ->action(__('Confirm email address'), route('registrations.show', ['token' => $this->token]))
+                ->line(__('The link is valid for :days days. If you do not know what this is about, you can ignore this email.', ['days' => Registration::LIFETIME_DAYS]));
+        }
+
         $message = $this->service
             ? (new MailMessage)
                 ->subject(__('Confirm your registration for :service', ['service' => $this->service->name]))

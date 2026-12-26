@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Connectors\Connectors;
 use App\Entitlements\Entitlements;
+use App\Enums\LoginState;
 use App\Households\Households;
 use Database\Factories\UserFactory;
 use Filament\Models\Contracts\FilamentUser;
@@ -95,6 +96,42 @@ class User extends Authenticatable implements FilamentUser
     public function canUseEmailServices(): bool
     {
         return $this->hasEmail() && ($this->email_verified_at !== null || $this->oidc_sub !== null);
+    }
+
+    /**
+     * Login state for the panel: with an identity (or the local emergency password of an admin),
+     * waiting for the confirmation of an address an admin added, or only listed. Lists load
+     * `has_pending_email` (UsersTable) instead of one query per row.
+     */
+    public function loginState(): LoginState
+    {
+        if ($this->oidc_sub !== null || $this->password !== null) {
+            return LoginState::Account;
+        }
+
+        $pending = array_key_exists('has_pending_email', $this->getAttributes())
+            ? (bool) $this->getAttribute('has_pending_email')
+            : $this->pendingEmailRegistration() !== null;
+
+        return $pending ? LoginState::Pending : LoginState::Listed;
+    }
+
+    /**
+     * The open confirmation of an address an admin added (App\Accounts\PersonEmail).
+     */
+    public function pendingEmailRegistration(): ?Registration
+    {
+        return $this->registrations()->pending()->latest('id')->first();
+    }
+
+    /**
+     * Confirmations of addresses an admin added to this person.
+     *
+     * @return HasMany<Registration, $this>
+     */
+    public function registrations(): HasMany
+    {
+        return $this->hasMany(Registration::class);
     }
 
     /**
