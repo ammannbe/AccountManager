@@ -38,4 +38,24 @@ return [
         'api_version' => env('POCKET_ID_API_VERSION', 'auto'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Usernames (App\Accounts\UsernameGenerator, App\Rules\UsernameRules)
+    |--------------------------------------------------------------------------
+    |
+    | Format "vorname.nachname", lower case ASCII. Sent to the identity provider
+    | as its username; apps must never key on it (they link by sub or a verified
+    | address). Pocket ID allows at most 50 characters.
+    |
+    */
+
+    'usernames' => [
+        'min' => 3,
+        'max' => 50,
+        'reserved' => [
+            'admin', 'administrator', 'root', 'support', 'postmaster', 'abuse', 'noreply', 'no-reply',
+            'hostmaster', 'webmaster', 'system', 'konto', 'moderator', 'api', 'www', 'mail',
+        ],
+    ],
+
 ];
