@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Testing\PendingCommand;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -89,6 +90,17 @@ class ServiceUserIdentityLinkTest extends TestCase
     private function reportAll(array $users): void
     {
         $this->putJson('/api/service-users', ['users' => $users], $this->auth)->assertOk();
+    }
+
+    /**
+     * @param  array<string, mixed>  $parameters
+     */
+    private function reconcile(array $parameters = []): PendingCommand
+    {
+        $command = $this->artisan('service-users:reconcile-links', $parameters);
+        $this->assertInstanceOf(PendingCommand::class, $command);
+
+        return $command;
     }
 
     private function replacedEntries(): int
@@ -291,6 +303,51 @@ class ServiceUserIdentityLinkTest extends TestCase
         $this->assertNotNull($this->fresh($replaced)->linkHint());
         $this->register->unlink($this->fresh($replaced));
         $this->assertNull($this->fresh($replaced)->link_replaced_at);
+    }
+
+    public function test_reconcile_links_dry_run_apply_and_idempotency(): void
+    {
+        $same = $this->report('1', 'a@example.test', 'sub-anna');
+        $this->register->assign($same, $this->anna);
+        $other = $this->report('2', 'b@example.test', 'sub-berta');
+        $this->register->assign($other, $this->anna, force: true);
+        $detached = $this->report('3', 'c@example.test', 'sub-berta');
+        $this->register->unlink($detached);
+        $unknown = $this->report('4', 'd@example.test', 'sub-nobody');
+        $this->register->assign($unknown, $this->anna, force: true);
+        $withoutSub = $this->report('5', 'berta@example.test');
+        $this->register->assign($withoutSub, $this->anna, force: true);
+        $auditsBefore = AuditLog::query()->count();
+
+        $this->reconcile(['--dry-run' => true])
+            ->expectsOutputToContain('Dry run')
+            ->expectsOutputToContain('Would replace shoppinglist/2')
+            ->expectsOutputToContain('Would change: 1 same person (link becomes computed), 2 replaced by the identity, 1 identity without person (link kept).')
+            ->assertSuccessful();
+
+        $this->assertSame($this->anna->id, $this->fresh($same)->user_id);
+        $this->assertSame($this->anna->id, $this->fresh($other)->user_id);
+        $this->assertSame(LinkSource::Manual, $this->fresh($detached)->link_source);
+        $this->assertSame($auditsBefore, AuditLog::query()->count());
+
+        $this->reconcile()
+            ->expectsOutputToContain('Changed: 1 same person (link becomes computed), 2 replaced by the identity, 1 identity without person (link kept).')
+            ->assertSuccessful();
+
+        $this->assertNull($this->fresh($same)->link_source);
+        $this->assertSame($this->anna->id, $this->personOf($same));
+        $this->assertSame($this->berta->id, $this->personOf($other));
+        $this->assertSame($this->berta->id, $this->personOf($detached));
+        $this->assertSame($this->anna->id, $this->fresh($unknown)->user_id);
+        $this->assertSame($this->anna->id, $this->fresh($withoutSub)->user_id);
+        $this->assertSame(LinkSource::Manual, $this->fresh($withoutSub)->link_source);
+        $this->assertSame(2, $this->replacedEntries());
+        $this->assertSame(2, AuditLog::query()->where('action', AuditAction::ServiceUserIdentityReplaced)->whereNull('actor_id')->count());
+
+        $this->reconcile()
+            ->expectsOutputToContain('Changed: 0 same person (link becomes computed), 0 replaced by the identity, 1 identity without person (link kept).')
+            ->assertSuccessful();
+        $this->assertSame(2, $this->replacedEntries());
     }
 
     public function test_the_migration_rolls_back_and_forth(): void

@@ -1,5 +1,6 @@
 <?php
 
+use App\Accounts\PersonRegister;
 use App\Accounts\PersonRegisterCsv;
 use App\Accounts\UsernameGenerator;
 use App\Announcements\Announcements;
@@ -10,6 +11,7 @@ use App\Connectors\Connectors;
 use App\Entitlements\Entitlements;
 use App\Enums\AccountStatus;
 use App\Enums\ConnectorRunStatus;
+use App\Enums\LinkSource;
 use App\Enums\SubscriptionStatus;
 use App\Identity\IdentityProvider;
 use App\Jobs\SyncUserGroups;
@@ -18,6 +20,7 @@ use App\Models\HouseholdInvitation;
 use App\Models\Registration;
 use App\Models\Service;
 use App\Models\ServiceAccount;
+use App\Models\ServiceUser;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Models\WebhookDelivery;
@@ -303,6 +306,44 @@ Artisan::command('service-users:import-csv {file : CSV from «Export CSV» in «
 
     return $result->errors === [] ? 0 : 1;
 })->purpose('Create or assign persons from an edited CSV of the reported users (all or nothing)');
+
+Artisan::command('service-users:reconcile-links {--dry-run : Only show what would change}', function (PersonRegister $register) {
+    $dryRun = (bool) $this->option('dry-run');
+    $counts = [PersonRegister::IDENTITY_SAME => 0, PersonRegister::IDENTITY_REPLACED => 0, PersonRegister::IDENTITY_UNKNOWN => 0];
+
+    $this->line($dryRun ? 'Dry run: nothing is changed.' : 'Applying the identity rule to the stored links.');
+
+    // Only rows with an identity and a stored link (auto, manual or detached); the rule is idempotent:
+    // a dropped link is computed afterwards, so a second run finds nothing.
+    ServiceUser::query()
+        ->with('service:id,key')
+        ->whereNotNull('oidc_sub')
+        ->where(fn ($query) => $query->whereNotNull('user_id')->orWhere('link_source', LinkSource::Manual))
+        ->chunkById(500, function ($serviceUsers) use ($register, $dryRun, &$counts): void {
+            foreach ($serviceUsers as $serviceUser) {
+                $previous = $serviceUser->user_id;
+                $outcome = $register->followIdentity($serviceUser, $dryRun);
+
+                if (! isset($counts[$outcome])) {
+                    continue;
+                }
+
+                $counts[$outcome]++;
+
+                if ($outcome === PersonRegister::IDENTITY_REPLACED) {
+                    $this->line(sprintf('%s %s/%s: person %s → identity', $dryRun ? 'Would replace' : 'Replaced', $serviceUser->service->key, $serviceUser->external_id, $previous ?? 'detached'));
+                }
+            }
+        });
+
+    $this->info(sprintf(
+        '%s: %d same person (link becomes computed), %d replaced by the identity, %d identity without person (link kept).',
+        $dryRun ? 'Would change' : 'Changed',
+        $counts[PersonRegister::IDENTITY_SAME],
+        $counts[PersonRegister::IDENTITY_REPLACED],
+        $counts[PersonRegister::IDENTITY_UNKNOWN],
+    ));
+})->purpose('Let the identity (oidc_sub) of reported users beat their stored person links (once after a deploy)');
 
 Artisan::command('audit:prune {--months=24 : Keep the entries of this many months}', function (Audit $audit) {
     $months = max(1, (int) $this->option('months'));
