@@ -1,6 +1,6 @@
 # Freischaltungen: Schnittstelle für die Apps
 
-Stand: 2026-11-07 · Gilt für `ENTITLEMENTS_DRIVER=account-manager` und `AUTH_ADMIN_SOURCE=account-manager` in RecipeManager, Shoppinglist, Chorelist und jeder weiteren App. Hintergrund: `docs/KONZEPT.md`, Abschnitte 5.3, 5.4 und 6. Webhooks und Authentifizierung sind dieselben wie bei den Haushalten (`docs/HOUSEHOLDS-API.md`).
+Stand: 2026-12-26 · Gilt für `ENTITLEMENTS_DRIVER=account-manager` und `AUTH_ADMIN_SOURCE=account-manager` in RecipeManager, Shoppinglist, Chorelist und jeder weiteren App. Hintergrund: `docs/KONZEPT.md`, Abschnitte 5.3, 5.4 und 6. Webhooks und Authentifizierung sind dieselben wie bei den Haushalten (`docs/HOUSEHOLDS-API.md`).
 
 Das Konto (AccountManager) ist die Quelle der Wahrheit dafür, was ein User in einer App darf: Zugangsstatus, Admin-Recht und freigeschaltete Funktionen (z. B. `shoppinglist.ai`). Die App speichert den letzten Stand lokal und prüft ihn bei jeder geschützten Aktion. Ohne Konto gilt in der App die lokale Konfiguration (`ENTITLEMENTS_DRIVER=local`, `AUTH_ADMIN_SOURCE=local`).
 
@@ -106,7 +106,7 @@ Gesperrter Zugang (`200`, nur Status):
 
 ## 5. Webhooks (Konto → App)
 
-Zustellung, Header, Signatur und Wiederholungen wie bei den Haushalten (`HOUSEHOLDS-API.md`, Abschnitt 4): `POST` an die Webhook-URL des Dienstes, `X-Account-Manager-Event`, `-Event-Id`, `-Timestamp`, `-Signature` (`sha256=` + HMAC-SHA256 über `"{timestamp}.{body}"`), Toleranz 300 s, 8 Versuche über rund 10,5 h, Protokoll im Konto unter **Webhooks**. Reihenfolge ist **nicht** garantiert.
+Zustellung, Header, Signatur und Wiederholungen wie bei den Haushalten (`HOUSEHOLDS-API.md`, Abschnitt 4): `POST` an die Webhook-URL des Dienstes, `X-Account-Manager-Event`, `-Event-Id`, `-Timestamp`, `-Signature` (`sha256=` + HMAC-SHA256 über `"{timestamp}.{body}"`), Toleranz 300 s, 8 Versuche über rund 10,5 h, Protokoll im Konto unter **Webhooks**. Reihenfolge ist **nicht** garantiert. Ausnahme: `app_user.deleted` (5.3) geht synchron, ohne Wiederholung und ohne Protokoll unter **Webhooks**.
 
 Gemeinsames Format:
 
@@ -179,7 +179,56 @@ Gemeinsames Format:
   5. Idempotent: Ein erneut zugestelltes `user.deleted` findet keinen User mehr und wird quittiert.
 - Den Zugang zu einem Dienst entfernen ist **kein** `user.deleted`, sondern `entitlements.changed` mit `status: "none"`: Die App sperrt den User, löscht aber keine Daten.
 
-### 5.3 Unbekannte Typen
+### 5.3 `app_user.deleted` (synchron, lokale App-User)
+
+`user.deleted` erreicht nur User mit Identität (`sub`). Lokale App-User (in der App ohne Verknüpfung mit dem Anmeldedienst, von der App über `SERVICE-USERS-API.md` gemeldet und im Konto unter «Benutzer pro Dienst» gelistet) löscht ein Admin oder Moderator der Stufe 3 im Konto mit «Lokalen App-User löschen». Das Konto fragt die App dann **direkt** an:
+
+- **Aufruf:** `POST` an dieselbe Webhook-URL, dieselben Header und dieselbe Signatur wie alle Ereignisse (`X-Account-Manager-Event: app_user.deleted`, `-Event-Id`, `-Timestamp`, `-Signature` = `sha256=` + HMAC-SHA256 über `"{timestamp}.{body}"`, `Content-Type: application/json`, User-Agent `AccountManager-Webhooks`, keine Weiterleitungen).
+- **Synchron:** Das Konto wartet höchstens **10 s** (Verbindung 5 s) auf die Antwort, **ohne** Wiederholung und **ohne** Queue (kein Eintrag unter **Webhooks**). Jeder Aufruf hat eine neue `event_id`; ein erneuter Versuch kommt nur von Hand im Konto.
+
+```json
+{
+  "event_id": "2a7e4c1d-5b3f-4e8a-9c0d-1f2e3a4b5c6d",
+  "type": "app_user.deleted",
+  "occurred_at": "2026-12-26T20:15:00.000Z",
+  "data": {
+    "user": { "external_id": "123", "email": "anna@example.test" },
+    "shared_content": "transfer"
+  }
+}
+```
+
+| Feld | Bedeutung |
+|---|---|
+| `data.user.external_id` | ID des Users in der App (das `id`, das die App unter `SERVICE-USERS-API.md` gemeldet hat), immer String |
+| `data.user.email` | gemeldete Adresse in Kleinbuchstaben oder `null` (zur Kontrolle, siehe `mismatch`) |
+| `data.shared_content` | optional, `"transfer"` \| `"delete"` wie bei `user.deleted` (5.2); fehlt bei «Standard der App», unbekannte Werte wie fehlend behandeln |
+
+**Antworten der App** (immer JSON):
+
+| Antwort | Bedeutung im Konto |
+|---|---|
+| `200` `{"result": "deleted"}` | gelöscht: der Eintrag unter «Benutzer pro Dienst» verschwindet |
+| `200` `{"result": "not_found"}` | User war schon weg: gilt als erledigt, Eintrag verschwindet (idempotent) |
+| `409` `{"result": "refused", "reason": "linked"}` | User ist in der App mit dem Anmeldedienst verknüpft: nur über die Person löschen (`user.deleted`) |
+| `409` `{"result": "refused", "reason": "protected"}` | Notfall-Admin oder letzter Admin der App |
+| `409` `{"result": "refused", "reason": "mismatch"}` | `email` passt nicht zum User mit dieser ID in der App (Empfehlung: Vergleich ohne Gross-/Kleinschreibung; `null` passt nur zu einem User ohne Adresse) |
+| alles andere | Fehler: Zeitüberschreitung, keine Verbindung, `5xx`, `401`/`403` (Signatur), anderer Status (auch `202`/`204`), kein JSON, `200` ohne oder mit unbekanntem `result`. Das Konto entfernt nichts und zeigt den Fehler |
+
+Bei Ablehnung und Fehler bleibt der Eintrag im Konto; jede Anfrage steht im Änderungsprotokoll (wer, Dienst, `external_id`, Ergebnis, Grund, Wahl der geteilten Inhalte; keine Adressen oder Namen). Die Person im Konto (falls zugeordnet) wird nie gelöscht, nur das Konto in der App. `409` mit einem unbekannten `reason` zeigt das Konto als Ablehnung ohne Grund.
+
+**Was die App tut:**
+
+1. Signatur und Zeitstempel wie bei allen Ereignissen prüfen (`401` bei Fehler).
+2. User mit dieser ID suchen; unbekannt → `200` `{"result": "not_found"}`.
+3. Hat der User eine `sub` (verknüpft) → `409` `linked`; ist er geschützt (lokaler Notfall-Admin, letzter Admin) → `409` `protected`; passt `email` nicht → `409` `mismatch`. Dabei nichts ändern.
+4. Sonst wie bei `user.deleted` (5.2, Schritte 2 bis 4): private Inhalte löschen, geteilte nach `shared_content` bzw. App-Einstellung übertragen oder löschen, den User löschen; danach `200` `{"result": "deleted"}`. Innerhalb von 10 s antworten (sonst gilt es im Konto als fehlgeschlagen, auch wenn die App fertig löscht; ein erneuter Versuch bekommt dann `not_found`).
+5. **Der App-User erhält keine E-Mail** (keine Löschbestätigung, kein Hinweis): die Löschung veranlasst das Konto, und lokale User haben oft keine bestätigte Adresse.
+6. Den User nicht mehr melden (`DELETE /api/service-users/{id}` ist nicht nötig; das Konto hat den Eintrag schon entfernt, ein `DELETE` schadet aber nicht).
+
+Apps, die `app_user.deleted` noch nicht kennen, quittieren es nach 5.4 mit `2xx` ohne `result`; das Konto zeigt dann «vermutlich noch nicht unterstützt» und entfernt nichts.
+
+### 5.4 Unbekannte Typen
 
 Spätere Ereignistypen mit `2xx` quittieren und ignorieren.
 
@@ -223,9 +272,10 @@ Die App speichert pro lokalem User (mit `oidc_sub`) die zuletzt angewendeten Wer
 
 - [ ] Tabelle `user_entitlements` für den gespeicherten Stand (Abschnitt 6).
 - [ ] `.env`: `ENTITLEMENTS_DRIVER=account-manager`, optional `AUTH_ADMIN_SOURCE=account-manager`, `ACCOUNT_MANAGER_URL`, `ACCOUNT_MANAGER_SERVICE_KEY`, `ACCOUNT_MANAGER_SECRET`; im Konto Webhook-URL, Secret, Funktionen und ggf. Admin-Gruppe gesetzt.
-- [ ] Webhook-Route (dieselbe wie für die Haushalte) verarbeitet `entitlements.changed` und `user.deleted`, Signaturprüfung nach `HOUSEHOLDS-API.md` 4.3, Antwort `2xx`.
+- [ ] Webhook-Route (dieselbe wie für die Haushalte) verarbeitet `entitlements.changed`, `user.deleted` und `app_user.deleted`, Signaturprüfung nach `HOUSEHOLDS-API.md` 4.3, Antwort `2xx`.
 - [ ] Beim OIDC-Login 4.1 aufrufen und anwenden.
 - [ ] Täglicher Abgleich (Scheduler).
 - [ ] Prüfung bei jeder geschützten Aktion aus dem gespeicherten Stand (nicht nur aus dem Token).
 - [ ] `user.deleted`: private Inhalte löschen, geteilte nach `shared_content` (optional, `transfer`|`delete`) bzw. ohne das Feld nach App-Einstellung übertragen oder löschen, User löschen.
-- [ ] Tests: Signatur, veraltete Version (Webhook ignoriert, API-Antwort mit kleinerer Version angewendet), fremder `service` (`422`), unbekannter `status`, `status` `suspended`/`none`, Admin-Flag mit beiden `AUTH_ADMIN_SOURCE`, `404` der API, `user.deleted` (auch doppelt und für unbekannte `sub`), Verhalten bei nicht erreichbarem Konto.
+- [ ] `app_user.deleted` (5.3): synchron antworten mit `deleted`/`not_found` bzw. `409` `refused` (`linked`, `protected`, `mismatch`), keine E-Mail an den User.
+- [ ] Tests: Signatur, veraltete Version (Webhook ignoriert, API-Antwort mit kleinerer Version angewendet), fremder `service` (`422`), unbekannter `status`, `status` `suspended`/`none`, Admin-Flag mit beiden `AUTH_ADMIN_SOURCE`, `404` der API, `user.deleted` (auch doppelt und für unbekannte `sub`), `app_user.deleted` (jede Antwortklasse, doppelt = `not_found`), Verhalten bei nicht erreichbarem Konto.
