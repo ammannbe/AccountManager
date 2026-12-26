@@ -8,7 +8,9 @@ use App\Announcements\Announcements;
 use App\Audit\Audit;
 use App\Billing\Billing;
 use App\Billing\BillingException;
+use App\Connectors\ConnectorException;
 use App\Connectors\Connectors;
+use App\Connectors\Emby\WizarrAdoption;
 use App\Entitlements\Entitlements;
 use App\Enums\AccountStatus;
 use App\Enums\ConnectorRunStatus;
@@ -189,6 +191,39 @@ Artisan::command('connectors:check', function (Connectors $connectors) {
 
     return $errors === [] ? 0 : 1;
 })->purpose('Check the external services, e.g. list the Emby users in «Users per service»');
+
+Artisan::command('connectors:adopt-wizarr {service : Key of the Emby service} {--dry-run : Only show what would change}', function (WizarrAdoption $adoption) {
+    $key = $this->argument('service');
+    $service = is_string($key) ? Service::query()->where('key', $key)->first() : null;
+
+    if ($service === null) {
+        $this->error('Unknown service.');
+
+        return 1;
+    }
+
+    $dryRun = (bool) $this->option('dry-run');
+
+    try {
+        $result = $adoption->run($service, $dryRun);
+    } catch (ConnectorException $exception) {
+        $this->error($exception->getMessage());
+
+        return 1;
+    }
+
+    foreach (['adopted' => 'Linked with the Emby user', 'reset' => 'Without a Wizarr user', 'unmatched' => 'Not found, unchanged'] as $key => $title) {
+        $this->line("{$title}: ".count($result[$key]));
+
+        foreach ($result[$key] as $line) {
+            $this->line("  {$line}");
+        }
+    }
+
+    $this->info($dryRun ? 'Dry run: nothing was changed. Run it without --dry-run to apply.' : 'Applied.');
+
+    return $result['unmatched'] === [] ? 0 : 2;
+})->purpose('Link the accounts of the former Wizarr connector with their Emby users (never deleted later)');
 
 Artisan::command('connectors:prune', function () {
     // Failed runs stay for the admins, everything else 90 days.

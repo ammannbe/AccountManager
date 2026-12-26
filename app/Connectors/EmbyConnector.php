@@ -250,6 +250,10 @@ class EmbyConnector implements ChecksExternalState, ListsServiceUsers, ServiceCo
             return new ConnectorStatus(__('Account is being set up'), 'gray');
         }
 
+        if (($data['source'] ?? null) !== self::KEY) {
+            return new ConnectorStatus(__('Account created'), 'warning', adminLabel: __('From Wizarr, not adopted yet: run connectors:adopt-wizarr'));
+        }
+
         if ($data['manual_suspend'] ?? false) {
             return new ConnectorStatus(__('Account created'), 'warning', adminLabel: __('Not disabled in Emby: disable :name by hand', ['name' => $this->name($account)]));
         }
