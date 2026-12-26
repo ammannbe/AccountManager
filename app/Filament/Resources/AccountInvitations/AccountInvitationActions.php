@@ -13,9 +13,12 @@ use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Icons\Heroicon;
 use Livewire\Component;
 
@@ -34,7 +37,7 @@ final class AccountInvitationActions
             ->disabled(fn (): bool => self::blockedReason() !== null)
             ->tooltip(fn (): ?string => self::blockedReason())
             ->modalHeading(__('Create invitation'))
-            ->modalDescription(__('The result is a link you send yourself (chat, message). The invited person enters and confirms an email address; the account is set up after the confirmation.'))
+            ->modalDescription(__('The result is a link you send yourself (chat, message). With the email confirmation the invited person enters and confirms an address and the account is set up afterwards; without it (only services that need no address, e.g. Emby) the account is set up right on the invitation page, where the person also sets the service password.'))
             ->modalSubmitActionLabel(__('Create link'))
             ->schema([
                 TextInput::make('note')
@@ -54,6 +57,7 @@ final class AccountInvitationActions
                 TextInput::make('email')
                     ->label(__('Email address'))
                     ->helperText(__('Optional: binds the invitation to this address (prefilled, cannot be changed). Without it the invited person enters one.'))
+                    ->visible(fn (Get $get): bool => (bool) $get('requires_email'))
                     ->email()
                     ->maxLength(255),
                 TextInput::make('username')
@@ -69,6 +73,13 @@ final class AccountInvitationActions
                         : __('Active right away after the registration. Only services released for moderators.'))
                     ->options(fn (): array => app(Invitations::class)->offerableServices(Permissions::actor())->mapWithKeys(fn (Service $service): array => [$service->id => $service->name])->all())
                     ->default(fn (): array => app(Invitations::class)->defaultServiceIds(Permissions::actor()))
+                    // The switch below follows the services: on as soon as one needs an address.
+                    ->live()
+                    ->afterStateUpdated(function (mixed $state, Set $set): void {
+                        $requiresEmail = self::requireEmailFor($state);
+                        $set('requires_email', $requiresEmail);
+                        $set('validity_days', Invitations::defaultValidityDays($requiresEmail));
+                    })
                     // Checked again on the server (App\Accounts\Invitations::create()); here for a clear message.
                     ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
                         foreach ((array) $value as $id) {
@@ -82,11 +93,23 @@ final class AccountInvitationActions
                         }
                     })
                     ->columns(2),
+                Toggle::make('requires_email')
+                    ->label(__('Require email confirmation'))
+                    ->helperText(__('On: the invited person enters an address and confirms it by mail, then the account is set up (with a login). Off (only when no chosen service needs an address, e.g. Emby): the account is set up right on the invitation page without a mail, the person sets the service password there and is only listed (no login); the link is the only proof, so send it only to that person.'))
+                    ->default(fn (): bool => self::requireEmailFor(app(Invitations::class)->defaultServiceIds(Permissions::actor())))
+                    ->live()
+                    ->afterStateUpdated(fn (mixed $state, Set $set) => $set('validity_days', Invitations::defaultValidityDays((bool) $state)))
+                    // Checked again on the server (App\Accounts\Invitations::create()); here for a clear message.
+                    ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                        if (! $value && self::requireEmailFor($get('service_ids'))) {
+                            $fail(__('Without the email confirmation the invitation needs at least one service and only services that need no email address.'));
+                        }
+                    }),
                 Select::make('validity_days')
                     ->label(__('Valid for'))
                     ->helperText(fn (): string => __('Unused invitations are deleted :days days after they expire.', ['days' => (int) config('invitations.prune_grace_days', 14)]))
                     ->options(Invitations::validityOptions())
-                    ->default(Invitations::defaultValidityDays())
+                    ->default(fn (): int => Invitations::defaultValidityDays(self::requireEmailFor(app(Invitations::class)->defaultServiceIds(Permissions::actor()))))
                     ->selectablePlaceholder(false)
                     ->required(),
             ])
@@ -109,7 +132,9 @@ final class AccountInvitationActions
         return Action::make('showLink')
             ->authorize(fn (): bool => Permissions::actor()?->can(Permissions::INVITE) ?? false)
             ->modalHeading(__('Invitation link'))
-            ->modalDescription(__('Copy the link now and send it yourself, e.g. in a chat. It is shown only once; «New link» makes a new one and the old one stops working.'))
+            ->modalDescription(fn (array $arguments): string => ($arguments['without_email'] ?? false)
+                ? __('Copy the link now and send it only to the invited person, e.g. in a chat: without an email the link is the only proof, whoever opens it first sets up the account and the password. It is shown only once; «New link» makes a new one and the old one stops working.')
+                : __('Copy the link now and send it yourself, e.g. in a chat. It is shown only once; «New link» makes a new one and the old one stops working.'))
             ->schema(fn (array $arguments): array => [
                 TextEntry::make('url')->label(__('Link to send'))->state($arguments['url'] ?? '')->copyable()->fontFamily('mono'),
                 TextEntry::make('expires')->label(__('Valid until'))->state($arguments['expires'] ?? ''),
@@ -154,7 +179,7 @@ final class AccountInvitationActions
                 Select::make('validity_days')
                     ->label(__('Valid from now for'))
                     ->options(Invitations::validityOptions())
-                    ->default(Invitations::defaultValidityDays())
+                    ->default(fn (AccountInvitation $record): int => Invitations::defaultValidityDays($record->requires_email))
                     ->selectablePlaceholder(false)
                     ->required(),
             ])
@@ -241,6 +266,16 @@ final class AccountInvitationActions
         return null;
     }
 
+    /**
+     * The default of «Require email confirmation» for the chosen service ids.
+     */
+    public static function requireEmailFor(mixed $serviceIds): bool
+    {
+        $ids = array_map('intval', array_values(array_filter((array) $serviceIds, 'is_numeric')));
+
+        return Invitations::servicesRequireEmail($ids === [] ? [] : Service::query()->whereKey($ids)->get());
+    }
+
     private static function changeable(AccountInvitation $record): bool
     {
         return in_array($record->status(), [InvitationStatus::Open, InvitationStatus::Expired], true);
@@ -252,6 +287,7 @@ final class AccountInvitationActions
             $livewire->replaceMountedAction('showLink', [
                 'url' => $invitation->url($token),
                 'expires' => $invitation->expires_at->timezone((string) config('app.display_timezone'))->isoFormat('LLL'),
+                'without_email' => ! $invitation->requires_email,
             ]);
         }
     }

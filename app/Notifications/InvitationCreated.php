@@ -46,6 +46,10 @@ class InvitationCreated extends Notification implements ShouldQueue
             $message->line(__('For: :name', ['name' => $invitation->presetName()]));
         }
 
+        if (! $invitation->requires_email) {
+            $message->line(__('Without an email address: the invited person sets the service password on the invitation page and is set up right away; the link is the only proof.'));
+        }
+
         return $message
             ->line($services === '' ? __('No services are set up automatically.') : __('Services set up automatically: :services', ['services' => $services]))
             ->action(__('Show invitations'), AccountInvitationResource::getUrl());

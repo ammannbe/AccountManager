@@ -61,7 +61,7 @@ class Invitations
     {
         $options = [];
 
-        foreach (array_unique([...self::VALIDITY_DAYS, self::defaultValidityDays()]) as $days) {
+        foreach (array_unique([...self::VALIDITY_DAYS, self::defaultValidityDays(), self::defaultValidityDays(requiresEmail: false)]) as $days) {
             $options[$days] = match (true) {
                 $days === 1 => (string) __('1 day'),
                 $days >= 60 && $days % 30 === 0 => (string) __(':count months', ['count' => intdiv($days, 30)]),
@@ -74,9 +74,35 @@ class Invitations
         return $options;
     }
 
-    public static function defaultValidityDays(): int
+    /**
+     * Invitations without an email address have a shorter default (the link is the only proof).
+     */
+    public static function defaultValidityDays(bool $requiresEmail = true): int
     {
-        return max(1, min(365, (int) config('invitations.lifetime_days', 14)));
+        return $requiresEmail
+            ? max(1, min(365, (int) config('invitations.lifetime_days', 14)))
+            : max(1, min(365, (int) config('invitations.lifetime_days_no_email', 7)));
+    }
+
+    /**
+     * An invitation needs the email confirmation unless it has services and none of them needs an
+     * address (services.requires_email); this is also the default of the switch in the panel.
+     *
+     * @param  iterable<Service>  $services
+     */
+    public static function servicesRequireEmail(iterable $services): bool
+    {
+        $any = false;
+
+        foreach ($services as $service) {
+            if ($service->requires_email) {
+                return true;
+            }
+
+            $any = true;
+        }
+
+        return ! $any;
     }
 
     public static function maxOpenPerModerator(): int
@@ -129,7 +155,10 @@ class Invitations
     /**
      * Creates an invitation and returns it with the token (shown once, only the hash is stored).
      *
-     * @param  array{note?: string|null, first_name?: string|null, last_name?: string|null, email?: string|null, username?: string|null, service_ids?: list<int|string>, validity_days?: int|string|null}  $data
+     * Without `requires_email` the invitation needs the confirmation exactly when a chosen service
+     * needs an address (or none is chosen); switching it off for such services is refused.
+     *
+     * @param  array{note?: string|null, first_name?: string|null, last_name?: string|null, email?: string|null, username?: string|null, service_ids?: list<int|string>, validity_days?: int|string|null, requires_email?: bool|string|int|null}  $data
      * @return array{0: AccountInvitation, 1: string}
      *
      * @throws AuthorizationException for abilities the actor does not have (also crafted requests)
@@ -151,8 +180,19 @@ class Invitations
             throw new \DomainException(__('You have :count open invitations already; revoke one or wait until one is redeemed.', ['count' => self::maxOpenPerModerator()]));
         }
 
-        $days = $this->validity($data['validity_days'] ?? null);
         $services = $this->servicesFor($actor, $data['service_ids'] ?? []);
+        $requiresEmail = self::servicesRequireEmail($services);
+
+        if (isset($data['requires_email']) && ! filter_var($data['requires_email'], FILTER_VALIDATE_BOOLEAN)) {
+            // Off only when every chosen service works without an address (checked here, not only in the form).
+            if ($requiresEmail) {
+                throw new \DomainException(__('Without the email confirmation the invitation needs at least one service and only services that need no email address.'));
+            }
+        } elseif (isset($data['requires_email'])) {
+            $requiresEmail = true;
+        }
+
+        $days = $this->validity($data['validity_days'] ?? null, $requiresEmail);
         $firstName = self::clean($data['first_name'] ?? null, 100);
         $lastName = self::clean($data['last_name'] ?? null, 100);
         $email = self::clean($data['email'] ?? null, 255);
@@ -165,6 +205,10 @@ class Invitations
 
         if ($email !== null && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
             throw new \DomainException(__('The email address is not valid.'));
+        }
+
+        if ($email !== null && ! $requiresEmail) {
+            throw new \DomainException(__('A preset email address needs the email confirmation.'));
         }
 
         if ($username !== null) {
@@ -182,7 +226,7 @@ class Invitations
 
         $token = AccountInvitation::newToken();
 
-        $invitation = DB::transaction(function () use ($actor, $token, $data, $firstName, $lastName, $email, $username, $days, $services): AccountInvitation {
+        $invitation = DB::transaction(function () use ($actor, $token, $data, $firstName, $lastName, $email, $username, $requiresEmail, $days, $services): AccountInvitation {
             $invitation = new AccountInvitation;
             $invitation->token_hash = AccountInvitation::hash($token);
             $invitation->created_by = $actor?->getKey();
@@ -191,6 +235,7 @@ class Invitations
             $invitation->last_name = $lastName;
             $invitation->email = $email;
             $invitation->username = $username;
+            $invitation->requires_email = $requiresEmail;
             $invitation->locale = app()->getLocale();
             $invitation->expires_at = now()->addDays($days);
             $invitation->save();
@@ -207,6 +252,7 @@ class Invitations
             'with_name' => $firstName !== null,
             'with_email' => $email !== null,
             'with_username' => $username !== null,
+            'requires_email' => $requiresEmail,
         ]);
 
         Notification::send($this->adminsExcept($actor), new InvitationCreated($invitation));
@@ -521,9 +567,9 @@ class Invitations
         return $services;
     }
 
-    private function validity(int|string|null $days): int
+    private function validity(int|string|null $days, bool $requiresEmail = true): int
     {
-        $days = $days === null || $days === '' ? self::defaultValidityDays() : (int) $days;
+        $days = $days === null || $days === '' ? self::defaultValidityDays($requiresEmail) : (int) $days;
 
         if (! array_key_exists($days, self::validityOptions())) {
             throw new \DomainException(__('Choose a validity from the list.'));
