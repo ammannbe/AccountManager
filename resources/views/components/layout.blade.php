@@ -71,6 +71,7 @@
         @endforeach
     </nav>
 
+    @include('partials.confirm-dialog')
 </body>
 @else
 <body class="min-h-dvh bg-stone-50 text-stone-900 antialiased">
