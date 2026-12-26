@@ -5,6 +5,7 @@ namespace App\Connectors;
 use App\Audit\Audit;
 use App\Connectors\Emby\EmbyClient;
 use App\Connectors\Emby\EmbyTemplate;
+use App\Connectors\Emby\EmbyUserSync;
 use App\Enums\AuditAction;
 use App\Enums\ConnectorAction;
 use App\Models\Service;
@@ -30,12 +31,13 @@ use Throwable;
  *
  * Config (services.connector_config, encrypted): base_url, api_key, optional public_url (for
  * «Open»), template_user (name or id), template_snapshot, use_snapshot, suspend_linked_users,
- * hidden_users (names not listed in «Users per service»).
+ * hidden_users (names not listed in «Users per service»). connectors:check lists the Emby users in
+ * «Users per service» (Emby\EmbyUserSync).
  * Connector data of an account: source 'emby', origin created|linked, state active|suspended|removed,
  * matched_id (the external_id the connector resolved itself), pending_id / creating (a user being
  * created, for retries), manual_suspend.
  */
-class EmbyConnector implements ServiceConnector
+class EmbyConnector implements ChecksExternalState, ListsServiceUsers, ServiceConnector
 {
     public const KEY = 'emby';
 
@@ -57,7 +59,7 @@ class EmbyConnector implements ServiceConnector
         'unmatched', 'redeemed_at', 'matched_at', 'wizarr_username', 'link_failed_for',
     ];
 
-    public function __construct(private readonly Audit $audit) {}
+    public function __construct(private readonly Audit $audit, private readonly EmbyUserSync $users) {}
 
     public function provision(ServiceAccount $account): ConnectorResult
     {
@@ -263,6 +265,19 @@ class EmbyConnector implements ServiceConnector
                 ? __('Emby user :name (ID :id)', ['name' => $this->name($account), 'id' => $account->external_id])
                 : __('Linked with Emby user :name (ID :id)', ['name' => $this->name($account), 'id' => $account->external_id]),
         );
+    }
+
+    /**
+     * connectors:check (every 15 minutes): lists the Emby users in «Users per service».
+     */
+    public function check(Service $service): void
+    {
+        // Not set up yet: nothing to list (and no error every 15 minutes).
+        if (blank($service->connectorSetting('base_url')) || blank($service->connectorSetting('api_key'))) {
+            return;
+        }
+
+        $this->users->sync($service, self::client($service));
     }
 
     /**

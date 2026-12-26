@@ -138,6 +138,11 @@ class ServiceForm
                             ->helperText(__('On: new users always get the stored snapshot («Capture template»). Off: the template user is read live; the snapshot is only used if the template user does not exist.'))
                             ->default(false)
                             ->visible(fn (Get $get): bool => $get('connector') === EmbyConnector::KEY),
+                        TagsInput::make('connector_config.hidden_users')
+                            ->label(__('Hidden Emby users'))
+                            ->helperText(__('Optional: Emby user names not listed in «Users per service», e.g. service or admin accounts. The template user is always hidden.'))
+                            ->nestedRecursiveRules(['string', 'max:255'])
+                            ->visible(fn (Get $get): bool => $get('connector') === EmbyConnector::KEY),
                         TextEntry::make('template_snapshot')
                             ->label(__('Snapshot of the template'))
                             ->state(fn (?Service $record): HtmlString|string => self::snapshotSummary($record))

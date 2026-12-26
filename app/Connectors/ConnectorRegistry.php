@@ -58,6 +58,15 @@ class ConnectorRegistry
         return $key === self::DEFAULT;
     }
 
+    /**
+     * The connector lists the users of the service itself (e.g. Emby), so its rows in
+     * «Users per service» are not app users.
+     */
+    public function listsServiceUsers(string $key): bool
+    {
+        return $this->has($key) && is_subclass_of($this->connectors[$key], ListsServiceUsers::class);
+    }
+
     public function connector(string $key): ServiceConnector
     {
         if (! $this->has($key)) {

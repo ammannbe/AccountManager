@@ -188,7 +188,7 @@ Artisan::command('connectors:check', function (Connectors $connectors) {
     $this->info($errors === [] ? 'Checked the external services.' : 'Checked the external services, '.count($errors).' failed.');
 
     return $errors === [] ? 0 : 1;
-})->purpose('Check the external services, e.g. which Wizarr invitations were redeemed');
+})->purpose('Check the external services, e.g. list the Emby users in «Users per service»');
 
 Artisan::command('connectors:prune', function () {
     // Failed runs stay for the admins, everything else 90 days.
