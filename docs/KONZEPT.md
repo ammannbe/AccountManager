@@ -410,7 +410,7 @@ In den Phasen 2–3 gibt es noch kein Konto und in Pocket ID keine Selbstregistr
 - **Benutzername = Login in Emby:** Der Emby-User heisst wie die Person (`vorname.nachname`); ohne Benutzernamen gibt es kein Emby-Konto, es wird nie einer erfunden. Bestehende Emby-User gleichen Namens werden nie still übernommen.
 - **Vorlage statt Einstellungen im Konto:** Bibliotheken, Rechte, Jugendschutz und Sprache pflegt Benjamin an einem deaktivierten Vorlage-User in Emby; das Konto kopiert ihn (live oder Snapshot), das Admin-Recht nie.
 - **Passwort nur bei der Person:** nie gemailt oder gespeichert; die Person setzt es im Portal (frische Anmeldung), Personen ohne Login erhalten ein einmal angezeigtes Initialpasswort, das ein Admin oder Moderator persönlich übergibt.
-- **Herkunft entscheidet über das Löschen:** nur selbst erstellte Emby-User (`origin = created`) werden gelöscht; verknüpfte und aus Wizarr übernommene nie.
+- **Herkunft entscheidet über das Löschen:** nur selbst erstellte Emby-User (`origin = created`) werden gelöscht; verknüpfte und aus Wizarr übernommene nie. Ausdrücklich löschen kann nur ein Admin mit «Emby-User löschen» (auch verknüpfte, übernommene und Emby-User ohne Person; eingetippter Name, Änderungsprotokoll; nie der Vorlage-User oder Emby-Administratoren, nie Moderatoren).
 
 ### Entschieden (2026-12-27, Vaultwarden)
 

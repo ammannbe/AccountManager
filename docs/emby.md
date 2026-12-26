@@ -63,7 +63,7 @@ bzw. App (`/DisplayPreferences`); sie werden **nicht** kopiert. Bibliotheken (`E
 | Zugang aktiv (freigegeben, aktiv angelegt, Einladung) | User mit dem Benutzernamen der Person erstellen (`POST /Users/New`), sofort ein zufälliges Passwort setzen (nirgends gespeichert), dann Policy und Konfiguration der Vorlage (`POST /Users/{id}/Policy`, `/Configuration`) |
 | gesperrt | eigener User: `Policy.IsDisabled = true` und laufende Wiedergaben beenden; verknüpfter User: nur mit «Verknüpfte User auch deaktivieren», sonst Mail an die Admins (Protokoll «Von Hand») |
 | entsperrt | nur einen vom Konto deaktivierten User wieder aktivieren; sonst Mail an die Admins bzw. nichts |
-| Zugang entfernt oder Person gelöscht | eigenen User löschen (`DELETE /Users/{id}`); verknüpfte User nie (Hinweis im Protokoll) |
+| Zugang entfernt oder Person gelöscht | eigenen User löschen (`DELETE /Users/{id}`); verknüpfte User nie (Hinweis im Protokoll; ausdrücklich nur mit «Emby-User löschen», Abschnitt 5) |
 | alle 15 Minuten (`connectors:check`) | Emby-User unter «Benutzer pro Dienst» auflisten |
 
 - **Benutzername:** Emby erhält genau den Benutzernamen der Person. Fehlt er (ältere Personen), gibt
@@ -125,8 +125,40 @@ Dienst»: ID, Name, letzte Anmeldung, erstellt; ohne E-Mail und ohne Identität.
 der Vorlage-User und die «Ausgeblendeten Emby-User». In Emby gelöschte User verschwinden (die Person
 bleibt). Gehört ein Emby-User zu einem Zugang, ist die Zeile dieser Person zugeordnet; alle anderen
 lassen sich wie gemeldete App-User zuordnen oder als Person übernehmen (Personenregister). «Lokalen
-App-User löschen» gibt es für Emby-Zeilen nicht: ein Emby-User wird über den Zugang der Person
-gelöscht.
+App-User löschen» gibt es für Emby-Zeilen nicht (das ist der Webhook an Apps); Emby-User löscht nur
+die ausdrückliche Aktion unten.
+
+Die Spalte **«Anmeldedienst»** zeigt bei gemeldeten App-Usern, ob das Konto in der App mit dem
+Anmeldedienst (Pocket ID) verknüpft ist (Haken bzw. rotes Kreuz). Emby- und Vaultwarden-Zeilen kennen
+keine solche Verknüpfung (der Konnektor listet sie selbst): sie zeigen einen neutralen Strich und
+erscheinen beim Filter «Anmeldedienst» weder unter «verknüpft» noch unter «nicht verknüpft».
+
+### Emby-User löschen (nur Admins)
+
+Für Emby-User, die weg sollen, auch für **verknüpfte und aus Wizarr übernommene**, die der Konnektor
+nie löscht. Unwiderruflich: Emby löscht den User mit Wiedergabeverlauf, Favoriten und Einstellungen
+(`DELETE /Users/{id}`); nur ein Backup des Servers bringt ihn zurück.
+
+- **Wo:** auf der Personenseite beim Emby-Zugang («Emby-User löschen») oder unter «Benutzer pro
+  Dienst» bei Emby-Zeilen **ohne Person und ohne Zugang** (die Emby-User, die noch niemandem
+  gehören). Zeilen mit Person bzw. Zugang löscht man auf der Personenseite.
+- **Bestätigung:** Der Dialog nennt den Emby-User (Name, ID), die Person (falls vorhanden) und ob der
+  AccountManager ihn erstellt hat; zur Bestätigung den Emby-Namen eintippen (Gross-/Kleinschreibung
+  egal). Unmittelbar vor dem Löschen liest das Konto den User nochmals aus Emby; heisst er inzwischen
+  anders, wird nichts gelöscht.
+- **«Zugang im Konto ebenfalls entfernen»** (Personenseite, Standard an): entfernt danach den Zugang
+  der Person, ohne Emby ein zweites Mal aufzurufen. Aus: Der Zugang bleibt und zeigt «Konto im Dienst
+  gelöscht»; «Erneut versuchen» würde einen neuen Emby-User mit dem Benutzernamen erstellen.
+- **Nie:** der Vorlage-User (`template_user` bzw. der Snapshot) und Emby-Administratoren (Meldung
+  schon beim Öffnen; zuerst in Emby das Administrator-Recht entfernen).
+- Danach verschwindet die Zeile unter «Benutzer pro Dienst» (auch beim nächsten Abgleich). Kennt
+  Emby den User schon nicht mehr (`404`), räumt das Konto nur auf (kein zweiter Aufruf). Scheitert
+  Emby (Fehler, nicht erreichbar), bleibt alles unverändert.
+- **Änderungsprotokoll** «Konto im Dienst gelöscht» mit Admin, Dienst, Emby-ID, Person (falls
+  vorhanden), Herkunft und ob der Zugang entfernt wurde; keine Schlüssel oder Namen.
+- **Nicht angeboten:** Moderatoren (alle Stufen; auch direkte Aufrufe werden auf dem Server
+  abgelehnt), Sammelaktion für mehrere User, automatisches Löschen. Das Entfernen eines Zugangs bzw.
+  Löschen einer Person löscht weiterhin nur selbst erstellte Emby-User (Abschnitt 3).
 
 ## 6. Umstieg von Wizarr
 
@@ -176,7 +208,7 @@ bilden genau diese Antworten nach; gegen einen echten Emby-Server ist noch **nic
 | `POST /Users/{id}/Password {Id, CurrentPw: "", NewPw, ResetPassword: false}` setzt mit dem API-Schlüssel ein neues Passwort **ohne** das alte, auch bei einem User, der schon eines hat | zufälliges Passwort, Portal, Initialpasswort, Einladung ohne E-Mail (direkt nach dem zufälligen) | nein; Wizarr nutzt den Aufruf für neue User und zum Zurücksetzen. Falls Emby das alte verlangt: zuerst `ResetPassword: true`, dann setzen (nicht umgesetzt) |
 | `POST /Users/{id}/Policy` ersetzt die ganze Policy (`IsDisabled`, `IsAdministrator`, `EnabledFolders` als Guid-Liste, …) | Vorlage, Sperren, Entsperren | nein (Wizarr verwendet dasselbe) |
 | `POST /Users/{id}/Configuration` ersetzt die Konfiguration (Sprachen, Ansichten) | Vorlage | nein |
-| `DELETE /Users/{id}` → `204`, `404` wenn nicht vorhanden | entfernen | nein (Wizarr verwendet dasselbe) |
+| `DELETE /Users/{id}` → `204`, `404` wenn nicht vorhanden | entfernen, «Emby-User löschen» | nein (Wizarr verwendet dasselbe) |
 | Ein deaktivierter User kann mit bestehenden Sitzungen keine Anfragen mehr stellen; `GET /Sessions` (mit `UserId`) und `POST /Sessions/{id}/Playing/Stop` beenden laufende Wiedergaben | Sperren | nein; ob Emby bestehende Tokens eines deaktivierten Users sofort ablehnt, ist ungeprüft |
 | `LastLoginDate`/`DateCreated` als ISO-Datum, «nie» als `0001-01-01` | «Benutzer pro Dienst» | nein |
 | `401`/`403` bei falschem Schlüssel; Weiterleitungen werden nie befolgt | sofortiger Fehler | nein |
