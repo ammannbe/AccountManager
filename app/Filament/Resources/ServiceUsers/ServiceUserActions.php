@@ -8,11 +8,13 @@ use App\Accounts\PersonLinkConflict;
 use App\Accounts\PersonRegister;
 use App\Accounts\PersonRegisterCsv;
 use App\Auth\Permissions;
+use App\Connectors\Emby\EmbyUserDeletion;
 use App\Enums\AppUserDeletionOutcome;
 use App\Enums\LinkSource;
 use App\Enums\SharedContentOnDeletion;
 use App\Filament\Resources\ServiceUsers\Pages\ListServiceUsers;
 use App\Filament\Resources\Users\DeleteUserAction;
+use App\Filament\Resources\Users\RelationManagers\EmbyAccountActions;
 use App\Models\ServiceUser;
 use App\Models\User;
 use App\Webhooks\AppUserDeletion;
@@ -24,6 +26,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,6 +42,7 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  * assign them by hand, detach them, and the CSV review. Moderators only move links of persons they
  * manage (never admins, themselves or moderators of the same or a higher level). Admins and moderators
  * of level 3 (Permissions::DELETE_PERSONS) also delete local app users in their app (deleteInApp).
+ * Admins alone delete listed Emby users without a person in Emby (deleteInEmby, no bulk action).
  */
 class ServiceUserActions
 {
@@ -247,6 +251,33 @@ class ServiceUserActions
                 if (! $result->done()) {
                     $action->halt();
                 }
+            });
+    }
+
+    /**
+     * «Delete Emby user» for a listed Emby user without a person and without an access (admins
+     * only, docs/emby.md section 5); Emby users with an access are deleted on the person page. No bulk
+     * action on purpose.
+     */
+    public static function deleteInEmby(): Action
+    {
+        return EmbyAccountActions::dialog(Action::make('deleteInEmby'))
+            ->visible(fn (ServiceUser $record): bool => Permissions::isAdmin() && EmbyUserDeletion::mayOfferForRow($record))
+            ->modalHeading(fn (ServiceUser $record): string => __('Delete Emby user :name?', ['name' => EmbyUserDeletion::expectedName($record->service, $record->external_id)]))
+            ->modalDescription(fn (ServiceUser $record): string => EmbyAccountActions::description($record->service, $record->external_id, null, false))
+            ->mountUsing(fn (ServiceUser $record, Action $action, ?Schema $schema) => EmbyAccountActions::check($record->service, $record->external_id, $action, $schema))
+            ->schema(fn (ServiceUser $record): array => [EmbyAccountActions::confirmField($record->service, $record->external_id)])
+            ->action(function (ServiceUser $record, array $data): void {
+                Permissions::authorize(Permissions::ADMINISTER);
+
+                // Again on the server, with the computed person (a crafted request past the hidden button).
+                $row = ServiceUser::query()->withMatchedUser()->with(['service', 'matchedUser'])->whereKey($record->getKey())->first();
+
+                if ($row === null || ! EmbyUserDeletion::mayOfferForRow($row)) {
+                    throw new AuthorizationException(__('You may not delete this Emby user.'));
+                }
+
+                EmbyAccountActions::run($row->service, $row->external_id, $data['confirm_name'] ?? null, false);
             });
     }
 

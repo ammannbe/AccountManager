@@ -146,6 +146,7 @@ class ServiceUserResource extends Resource
                     ServiceUserActions::assign(),
                     ServiceUserActions::unlink(),
                     ServiceUserActions::deleteInApp(),
+                    ServiceUserActions::deleteInEmby(),
                 ]),
             ])
             ->toolbarActions([
