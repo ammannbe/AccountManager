@@ -3,9 +3,10 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="robots" content="noindex">
     <title>@yield('title') – {{ __('Account') }}</title>
+    <meta name="application-name" content="{{ __('Account') }}">
     <meta name="theme-color" content="#b91c1c" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#1c1917" media="(prefers-color-scheme: dark)">
     @include('partials.favicon')

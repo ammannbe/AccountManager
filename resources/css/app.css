@@ -9,6 +9,9 @@
         'Segoe UI Symbol', 'Noto Color Emoji';
     --color-brand: #b91c1c;
     --color-brand-hover: #991b1b;
+    /* Tinted pill of the active tab (the apps: emerald-100/-900, sky-100/-900). */
+    --color-brand-tint: #fee2e2;
+    --color-brand-ink: #7f1d1d;
 }
 
 /*
@@ -40,46 +43,131 @@
         --color-red-800: #fecaca;
         --color-green-100: #052e16;
         --color-green-800: #bbf7d0;
+        --color-brand-tint: #450a0a;
+        --color-brand-ink: #fecaca;
     }
 
     .text-white,
     .button,
-    .tab-active {
+    .button-danger,
+    .toast {
         --color-white: #fff;
     }
+
+    /* Toasts stay dark (the palette swap would turn stone-900 light), as in Chorelist. */
+    .toast {
+        background-color: #292524;
+        color: #fafaf9;
+    }
+
+    /* The palette swap would turn the backdrop (stone-900) light. */
+    .dialog::backdrop {
+        background-color: rgb(0 0 0 / 0.6);
+    }
+}
+
+/* Every dialog (`.dialog`, look in the components layer below) is a modal in the middle of the viewport with visible
+   space above and below; tall content scrolls inside. Unlayered on purpose, as in the apps: a `space-y-*` parent sets
+   `margin-block` on its children and would beat a layered `margin: auto`. */
+.dialog {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+    max-height: calc(100dvh - 5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+/* Space the floating tab bar takes at the bottom (`body.has-tab-bar`, logged in): the page's bottom padding and the
+   toast add it, so the bar never covers them. Bar: 3.5rem high, 0.5rem above the bottom edge (plus the safe area),
+   0.5rem gap above it. Same as Shoppinglist and Chorelist. */
+:root {
+    --tab-bar-space: 0px;
+    /* Height of one form control row (44 px touch target): fields, selects and buttons next to each other share it. */
+    --control-height: 2.75rem;
+}
+body.has-tab-bar {
+    --tab-bar-space: 4.5rem;
+}
+
+/* Number fields without the browser's up/down arrows (Firefox shows them always, WebKit on hover); the keyboard
+   (`inputmode`) and the arrow keys stay. Same as the apps. */
+input[type='number'] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+}
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    appearance: none;
+    margin: 0;
 }
 
 @layer components {
     .field {
         @apply rounded-lg border border-stone-300 bg-white px-3 py-2 text-base focus:border-red-600 focus:outline-none;
     }
+    /* Same height as the buttons beside it (padding + line height alone made 42 px). */
+    .field:not([type='number']) {
+        min-height: var(--control-height);
+    }
 
     .label {
         @apply mb-1 block text-sm font-medium text-stone-600;
     }
 
+    /* Buttons: at least 44 px high (touch target); inline-flex so links styled as buttons get it too. */
     .button {
-        @apply inline-flex items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 font-medium text-white hover:bg-brand-hover disabled:opacity-50;
+        @apply inline-flex min-h-(--control-height) items-center justify-center gap-2 rounded-lg bg-brand px-4 py-2 font-medium text-white hover:bg-brand-hover disabled:opacity-50;
     }
 
     .button-secondary {
-        @apply inline-flex items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-4 py-2 font-medium hover:bg-stone-50 disabled:opacity-50;
+        @apply inline-flex min-h-(--control-height) items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-4 py-2 font-medium hover:bg-stone-50 disabled:opacity-50;
     }
 
+    .button-danger {
+        @apply inline-flex min-h-(--control-height) items-center justify-center gap-2 rounded-lg bg-red-700 px-4 py-2 font-medium text-white hover:bg-red-800 disabled:opacity-50;
+    }
+
+    /* 44 px touch target (the icon stays small). */
     .icon-button {
-        @apply -m-1 grid size-10 shrink-0 place-items-center rounded-full text-stone-700 hover:bg-stone-100;
+        @apply -m-1 grid size-11 shrink-0 place-items-center rounded-full text-stone-700 hover:bg-stone-100;
+    }
+
+    /* Small text links and buttons inside text (e.g. «Entfernen», «PDF»): a 44 px hit area around them without
+       changing the line height. */
+    .touch-target {
+        position: relative;
+    }
+    .touch-target::before {
+        content: '';
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        width: max(100%, 2.75rem);
+        height: max(100%, 2.75rem);
+        transform: translate(-50%, -50%);
     }
 
     .notice {
         @apply rounded-lg bg-amber-50 px-4 py-3 text-sm text-amber-900;
     }
 
+    /* Floating tab bar at the bottom (layout `[data-tab-bar]`, same as Shoppinglist and Chorelist): a translucent
+       rounded bar, each tab an icon over a small label; the active one a tinted pill. z-[15]: above the page and the
+       sticky header (z-10), below the toast (z-40). */
+    .tab-bar {
+        @apply fixed inset-x-3 bottom-[calc(0.5rem+env(safe-area-inset-bottom))] z-[15] mx-auto flex h-14 max-w-xl items-stretch gap-1 rounded-full border border-stone-200/80 bg-white/80 p-1 shadow-lg shadow-stone-900/10 backdrop-blur-md;
+    }
     .tab {
-        @apply flex-1 rounded-lg px-3 py-1.5 text-center text-sm font-medium text-stone-600 hover:bg-stone-100;
+        @apply flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-full px-1 text-[0.6875rem] leading-none font-medium text-stone-600 hover:bg-stone-100/80;
+    }
+    .tab-active {
+        @apply bg-brand-tint text-brand-ink hover:bg-brand-tint;
     }
 
-    .tab-active {
-        @apply bg-brand text-white hover:bg-brand;
+    /* Short messages after an action, at the bottom above the tab bar (like the apps' notices and undo toasts). */
+    .toast {
+        @apply fixed inset-x-3 bottom-[calc(0.75rem+var(--tab-bar-space)+env(safe-area-inset-bottom))] z-40 mx-auto flex max-w-xl items-center gap-3 rounded-lg bg-stone-900 px-4 py-1 text-sm text-white shadow-lg;
     }
 
     /* Rows in a bordered white box, like the lists in the apps. */
@@ -90,4 +178,31 @@
     .badge {
         @apply shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium;
     }
+
+    /* Scrolls inside when the window is too low. Centered in the viewport by the unlayered `.dialog` rule above. */
+    .dialog {
+        @apply w-[min(28rem,calc(100%-2rem))] overflow-y-auto overscroll-contain rounded-xl bg-white p-5 text-stone-900 shadow-xl backdrop:bg-stone-900/40;
+    }
+
+    /* Footer of every dialog (same as the apps): the secondary button (Abbrechen) left, the primary one right, equal
+       width and 44 px; a single button takes the whole width. Only below 320 px they wrap. */
+    .dialog-footer {
+        @apply flex items-stretch gap-2;
+    }
+    .dialog-footer :where(.button, .button-secondary, .button-danger) {
+        @apply min-h-11 min-w-0 flex-1 basis-0 text-center;
+    }
+    @media (width < 320px) {
+        .dialog-footer {
+            @apply flex-wrap;
+        }
+        .dialog-footer :where(.button, .button-secondary, .button-danger) {
+            @apply basis-full;
+        }
+    }
+}
+
+/* Folded sections (<details>) draw their own ›, as in the apps; Safari still shows its marker on `list-none`. */
+summary::-webkit-details-marker {
+    display: none;
 }
