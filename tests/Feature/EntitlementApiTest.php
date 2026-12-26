@@ -83,6 +83,20 @@ class EntitlementApiTest extends TestCase
         $this->assertSame(2, $this->api('/api/entitlements/sub-anna')->json('data.version'));
     }
 
+    public function test_the_snapshot_carries_no_username_or_names(): void
+    {
+        $user = User::factory()->create(['oidc_sub' => 'sub-eva', 'first_name' => 'Eva', 'last_name' => 'Beispiel']);
+        $user->username = 'eva.beispiel';
+        $user->save();
+        ServiceAccount::factory()->for($user)->for($this->shopping)->create();
+
+        $response = $this->api('/api/entitlements/sub-eva')->assertOk();
+
+        $this->assertSame(['sub', 'service', 'status', 'admin', 'features', 'version'], array_keys((array) $response->json('data')));
+        $this->assertStringNotContainsString('eva.beispiel', (string) $response->getContent());
+        $this->assertStringNotContainsString('Beispiel', (string) $response->getContent());
+    }
+
     public function test_unknown_users_and_users_without_an_account_here_are_not_found(): void
     {
         $recipes = Service::factory()->create(['key' => 'recipes']);

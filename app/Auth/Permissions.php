@@ -37,6 +37,9 @@ final class Permissions
     /** Delete persons (level 3). */
     public const DELETE_PERSONS = 'delete-persons';
 
+    /** Set or change a username by hand (admins only; moderators only get the generated one). */
+    public const SET_USERNAME = 'set-username';
+
     /** @var array<string, ModeratorLevel> minimum moderator level per ability */
     private const LEVELS = [
         self::INVITE => ModeratorLevel::Invite,
@@ -49,6 +52,7 @@ final class Permissions
     public static function register(): void
     {
         Gate::define(self::ADMINISTER, fn (User $user): bool => (bool) $user->is_admin);
+        Gate::define(self::SET_USERNAME, fn (User $user): bool => (bool) $user->is_admin);
 
         foreach ([self::INVITE, self::VIEW_PERSONS, self::MANAGE_PERSONS, self::DELETE_PERSONS] as $ability) {
             Gate::define($ability, fn (User $user): bool => self::reaches($user, self::LEVELS[$ability]));

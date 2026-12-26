@@ -21,6 +21,8 @@ enum AuditAction: string implements HasColor, HasLabel
     case EmailRequested = 'email.requested';
     case AdminChanged = 'role.admin';
     case ModeratorLevelChanged = 'role.moderator_level';
+    case UsernameChanged = 'person.username';
+    case NameChanged = 'person.name';
 
     public function getLabel(): string
     {
@@ -36,6 +38,8 @@ enum AuditAction: string implements HasColor, HasLabel
             self::EmailRequested => __('Email confirmation requested'),
             self::AdminChanged => __('Admin role changed'),
             self::ModeratorLevelChanged => __('Moderator level changed'),
+            self::UsernameChanged => __('Username set'),
+            self::NameChanged => __('Name changed'),
         };
     }
 
@@ -43,7 +47,7 @@ enum AuditAction: string implements HasColor, HasLabel
     {
         return match ($this) {
             self::PersonDeleted => 'danger',
-            self::AdminChanged, self::ModeratorLevelChanged => 'warning',
+            self::AdminChanged, self::ModeratorLevelChanged, self::UsernameChanged => 'warning',
             self::AccessGranted, self::AccessApproved => 'success',
             default => 'gray',
         };
