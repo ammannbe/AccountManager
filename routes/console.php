@@ -2,6 +2,7 @@
 
 use App\Accounts\PersonRegister;
 use App\Accounts\PersonRegisterCsv;
+use App\Accounts\PruneInvitations;
 use App\Accounts\UsernameGenerator;
 use App\Announcements\Announcements;
 use App\Audit\Audit;
@@ -119,6 +120,12 @@ Artisan::command('registrations:prune', function () {
 
     $this->info("Pruned {$pruned} registration(s).");
 })->purpose('Delete expired and old confirmed registrations');
+
+Artisan::command('invitations:prune', function (PruneInvitations $prune) {
+    $result = $prune();
+
+    $this->info("Deleted {$result['deleted']} expired or revoked invitation(s), cleared the link of {$result['cleared']} old redeemed one(s).");
+})->purpose('Delete invitations that were not redeemed after the grace period (never persons, identities or accounts)');
 
 Artisan::command('households:prune', function () {
     $invitations = HouseholdInvitation::query()
@@ -358,6 +365,7 @@ Schedule::command('connectors:check')->everyFifteenMinutes()->withoutOverlapping
 Schedule::command('connectors:prune')->daily();
 Schedule::command('billing:run')->dailyAt('06:00')->withoutOverlapping();
 Schedule::command('registrations:prune')->daily();
+Schedule::command('invitations:prune')->daily();
 Schedule::command('households:prune')->daily();
 Schedule::command('quitto:sync')->hourly()->withoutOverlapping();
 Schedule::command('quitto:sync --full')->dailyAt('03:30')->withoutOverlapping();
