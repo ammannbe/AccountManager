@@ -220,3 +220,14 @@ laufenden Nextcloud zu ändern, legt beim nächsten Login **neue** Konten an (di
 bleiben im alten Konto); also nicht nur für die Anzeige umstellen. Bei bestehenden Konten mit dem
 Custom Claim `nextcloud_username` (Abschnitt 4) kennt nur Pocket ID diesen Wert: bei Bedarf beim
 Zugang den Wert als «Benutzername im Dienst» von Hand eintragen.
+
+## 8. Profilbild (`picture`-Claim)
+
+Das Konto setzt den Avatar der Person als Profilbild in Pocket ID (`docs/avatars.md`). Pocket ID gibt
+ihn als `picture`-Claim (Scope `profile`) mit, als öffentliche URL
+`<pocket-id>/api/users/<sub>/profile-picture.png`. Ob die App ihn übernimmt, entscheidet sie:
+
+- **Forgejo:** `[oauth2_client] UPDATE_AVATAR = true` in `app.ini` (übernimmt das Bild bei jeder
+  Anmeldung; ungeprüft gegen die installierte Version).
+- **Nextcloud** (`user_oidc`): Avatar-Zuordnung der Provider-Optionen (z. B. `--mapping-avatar=picture`;
+  mit `occ user_oidc:provider --help` prüfen, ungeprüft).
