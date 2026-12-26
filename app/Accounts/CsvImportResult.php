@@ -20,11 +20,19 @@ class CsvImportResult
     /** @var list<array{line: int, message: string}> */
     public array $errors = [];
 
+    /** @var list<string> hints that do not stop the import (e.g. a new person without username) */
+    public array $notes = [];
+
     public function __construct(public readonly bool $dryRun) {}
 
     public function error(int $line, string $message): void
     {
         $this->errors[] = ['line' => $line, 'message' => $message];
+    }
+
+    public function note(int $line, string $message): void
+    {
+        $this->notes[] = (string) __('Line :line: :message', ['line' => $line, 'message' => $message]);
     }
 
     public function fail(int $line, string $message): self

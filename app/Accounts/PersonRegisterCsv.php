@@ -9,6 +9,7 @@ use App\Enums\LinkSource;
 use App\Models\Service;
 use App\Models\ServiceUser;
 use App\Models\User;
+use App\Rules\UsernameRules;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use RuntimeException;
@@ -18,11 +19,16 @@ use RuntimeException;
  * columns in a spreadsheet, import the file again. The import never trusts the file: strict header,
  * known service and external id per line, valid addresses, all lines checked before anything changes
  * (one error = nothing applied). Only `service`, `external_id`, `person_email` and `person_name` are
- * read; empty person columns leave the line unchanged.
+ * read, for new persons also the optional `person_first_name`, `person_last_name` and (admins and the
+ * console only) `person_username`; empty person columns leave the line unchanged. Without a username
+ * a new person gets the generated one when it is free (otherwise none, listed in the notes).
  */
 class PersonRegisterCsv
 {
     public const COLUMNS = ['service', 'external_id', 'app_email', 'app_name', 'person_email', 'person_name'];
+
+    /** Optional on import (older files work), always exported. */
+    public const OPTIONAL_COLUMNS = ['person_first_name', 'person_last_name', 'person_username'];
 
     public const MAX_LINES = 10000;
 
@@ -41,7 +47,7 @@ class PersonRegisterCsv
     public function export($stream, iterable $serviceUsers): void
     {
         fwrite($stream, "\xEF\xBB\xBF");
-        fputcsv($stream, self::COLUMNS, self::DELIMITER, escape: '');
+        fputcsv($stream, [...self::COLUMNS, ...self::OPTIONAL_COLUMNS], self::DELIMITER, escape: '');
 
         foreach ($serviceUsers as $serviceUser) {
             $person = $serviceUser->linkedUser();
@@ -53,6 +59,9 @@ class PersonRegisterCsv
                 $serviceUser->name,
                 $person?->email,
                 $person?->name,
+                $person?->first_name,
+                $person?->last_name,
+                $person?->username,
             ]), self::DELIMITER, escape: '');
         }
     }
@@ -132,8 +141,9 @@ class PersonRegisterCsv
         $seen = [];
         /** @var list<array{service_user: ServiceUser, user: User|null, email: string|null, name: string|null}> $plan */
         $plan = [];
-        /** @var array<string, string|null> $newPersons email => name */
+        /** @var array<string, array{line: int, name: string|null, first: string|null, last: string|null, username: string|null}> $newPersons by email */
         $newPersons = [];
+        $optional = fn (array $row, string $column): string => isset($index[$column]) ? self::uncell(trim((string) $row[$index[$column]])) : '';
 
         foreach (array_slice($rows, 1) as [$line, $row]) {
             if ($row === [null] || $row === ['']) {
@@ -178,13 +188,32 @@ class PersonRegisterCsv
                 continue;
             }
 
-            $validator = Validator::make(['email' => $email, 'name' => $name], [
+            $firstName = $optional($row, 'person_first_name');
+            $lastName = $optional($row, 'person_last_name');
+            $username = UsernameRules::normalize($optional($row, 'person_username'));
+
+            $validator = Validator::make(['email' => $email, 'name' => $name, 'first_name' => $firstName, 'last_name' => $lastName], [
                 'email' => ['nullable', 'string', 'email', 'max:255'],
                 'name' => ['nullable', 'string', 'max:255', 'regex:/^[^\p{Cc}]*$/u'],
+                'first_name' => ['nullable', 'string', 'max:100', 'regex:/^[^\p{Cc}]*$/u'],
+                'last_name' => ['nullable', 'string', 'max:100', 'regex:/^[^\p{Cc}]*$/u'],
             ]);
 
             if ($validator->fails()) {
                 $result->error($line, implode(' ', $validator->errors()->all()));
+
+                continue;
+            }
+
+            // Only admins (and the console) set usernames; moderators get the generated one.
+            if ($username !== '' && $actor !== null && ! $actor->is_admin) {
+                $result->error($line, __('Only admins set usernames: leave person_username empty.'));
+
+                continue;
+            }
+
+            if ($username !== '' && ($problem = UsernameRules::problem($username)) !== null) {
+                $result->error($line, $problem);
 
                 continue;
             }
@@ -223,6 +252,13 @@ class PersonRegisterCsv
                 continue;
             }
 
+            // Usernames of existing persons change on the person page (the identity provider follows there).
+            if ($user !== null && $username !== '' && $username !== $user->username) {
+                $result->error($line, __('The username of an existing person is changed on the person page.'));
+
+                continue;
+            }
+
             if ($user !== null && $serviceUser->matched_user_id === $user->getKey()) {
                 $result->unchanged++;
 
@@ -230,11 +266,19 @@ class PersonRegisterCsv
             }
 
             if ($user === null) {
-                $newPersons[$email] ??= $name !== '' ? $name : null;
+                $newPersons[$email] ??= [
+                    'line' => $line,
+                    'name' => $name !== '' ? $name : null,
+                    'first' => $firstName !== '' ? $firstName : null,
+                    'last' => $lastName !== '' ? $lastName : null,
+                    'username' => $username !== '' ? $username : null,
+                ];
             }
 
             $plan[] = ['service_user' => $serviceUser, 'user' => $user, 'email' => $email === '' ? null : $email, 'name' => $name];
         }
+
+        $newPersons = $this->usernames($newPersons, $result);
 
         $result->created = count($newPersons);
         $result->assigned = count($plan);
@@ -246,8 +290,15 @@ class PersonRegisterCsv
         DB::transaction(function () use ($plan, $newPersons): void {
             $created = [];
 
-            foreach ($newPersons as $email => $name) {
-                $created[$email] = $this->register->createPerson($name, $email);
+            foreach ($newPersons as $email => $person) {
+                $created[$email] = $this->register->createPerson(
+                    $person['name'] ?? ($person['first'] !== null && $person['last'] !== null ? $person['first'].' '.$person['last'] : null),
+                    $email,
+                    $person['first'],
+                    $person['last'],
+                    $person['username'],
+                    'csv',
+                );
             }
 
             foreach ($plan as $item) {
@@ -259,6 +310,57 @@ class PersonRegisterCsv
         app(Audit::class)->record(AuditAction::PersonsCsvImported, null, ['created' => $result->created, 'assigned' => $result->assigned, 'unchanged' => $result->unchanged]);
 
         return $result;
+    }
+
+    /**
+     * Usernames of the new persons: a given one must be free and unique in the file (error), otherwise
+     * the generated one from first and last name (or a name of exactly two tokens) when it is free;
+     * a taken or unusable one leaves the person without (note, an admin sets it).
+     *
+     * @param  array<string, array{line: int, name: string|null, first: string|null, last: string|null, username: string|null}>  $newPersons
+     * @return array<string, array{line: int, name: string|null, first: string|null, last: string|null, username: string|null}>
+     */
+    private function usernames(array $newPersons, CsvImportResult $result): array
+    {
+        $generator = app(UsernameGenerator::class);
+        /** @var array<string, true> $planned */
+        $planned = [];
+
+        foreach ($newPersons as $email => $person) {
+            if ($person['username'] !== null) {
+                $taken = isset($planned[$person['username']])
+                    ? (string) __('The username :username appears more than once.', ['username' => $person['username']])
+                    : $generator->taken($person['username']);
+
+                if ($taken !== null) {
+                    $result->error($person['line'], $taken);
+                }
+
+                $planned[$person['username']] = true;
+
+                continue;
+            }
+
+            if ($person['first'] === null || $person['last'] === null) {
+                [$first, $last] = UsernameGenerator::split($person['name']) ?? [$person['first'], $person['last']];
+                $person['first'] ??= $first;
+                $person['last'] ??= $last;
+            }
+
+            $names = $person['first'] !== null && $person['last'] !== null ? [$person['first'], $person['last']] : null;
+            $suggestion = $this->register->proposeUsername($names, $planned);
+
+            if ($suggestion->available()) {
+                $person['username'] = $suggestion->username;
+                $planned[(string) $suggestion->username] = true;
+            } else {
+                $result->note($person['line'], __('New person without username: :message', ['message' => $suggestion->message]));
+            }
+
+            $newPersons[$email] = $person;
+        }
+
+        return $newPersons;
     }
 
     private function mayChange(User $actor, ServiceUser $serviceUser, ?User $target): bool

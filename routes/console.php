@@ -294,6 +294,10 @@ Artisan::command('service-users:import-csv {file : CSV from «Export CSV» in «
         $this->error($error);
     }
 
+    foreach ($result->notes as $note) {
+        $this->warn($note);
+    }
+
     $result->errors === [] ? $this->info($result->summary()) : $this->warn($result->summary());
 
     return $result->errors === [] ? 0 : 1;

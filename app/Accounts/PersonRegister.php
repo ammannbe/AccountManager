@@ -28,6 +28,8 @@ class PersonRegister
      */
     private ?array $usersByName = null;
 
+    public function __construct(private readonly UsernameGenerator $usernames) {}
+
     /**
      * The effective person of a reported user.
      */
@@ -51,6 +53,8 @@ class PersonRegister
         $run = function () use ($items, $result, $dryRun): void {
             /** @var array<string, User|null> $planned new persons by email (null in a dry run) */
             $planned = [];
+            /** @var array<string, true> $plannedUsernames usernames of new persons in this run (the dry run saves none) */
+            $plannedUsernames = [];
 
             foreach ($items as $serviceUser) {
                 if ($serviceUser->user_id !== null) {
@@ -86,7 +90,25 @@ class PersonRegister
                         continue;
                     }
 
-                    $person = $dryRun ? null : $this->createPerson($serviceUser->name ?? ($email === null ? $serviceUser->external_id : null), $email);
+                    // A reported name of exactly two tokens gives first and last name and the username;
+                    // a taken or unusable one leaves the person without (reported, an admin sets it).
+                    $names = UsernameGenerator::split($serviceUser->name);
+                    $username = $this->proposeUsername($names, $plannedUsernames);
+
+                    if (! $username->available()) {
+                        $result->withoutUsername($serviceUser, $username->message);
+                    } else {
+                        $plannedUsernames[(string) $username->username] = true;
+                    }
+
+                    $person = $dryRun ? null : $this->createPerson(
+                        $serviceUser->name ?? ($email === null ? $serviceUser->external_id : null),
+                        $email,
+                        $names[0] ?? null,
+                        $names[1] ?? null,
+                        $username->available() ? $username->username : null,
+                        'import',
+                    );
 
                     if ($email !== null) {
                         $planned[$email] = $person;
@@ -241,10 +263,33 @@ class PersonRegister
     }
 
     /**
-     * Creates a person from reported data: not verified, without identity, password or mail. Without an
-     * address the person is only listed (no login; only services without an email requirement).
+     * The generated username for split names, also checked against the usernames planned in the same
+     * run (taken → no username, never a suffix).
+     *
+     * @param  array{0: string, 1: string}|null  $names
+     * @param  array<string, true>  $planned
      */
-    public function createPerson(?string $name, ?string $email): User
+    public function proposeUsername(?array $names, array $planned = []): UsernameSuggestion
+    {
+        if ($names === null) {
+            return new UsernameSuggestion(null, UsernameSuggestion::INCOMPLETE, (string) __('No first and last name known; an admin adds them and the username.'));
+        }
+
+        $suggestion = $this->usernames->suggest($names[0], $names[1]);
+
+        if ($suggestion->available() && isset($planned[(string) $suggestion->username])) {
+            return new UsernameSuggestion($suggestion->username, UsernameSuggestion::TAKEN, (string) __('The username :username is used by another new person of this import; an admin sets one by hand.', ['username' => $suggestion->username]));
+        }
+
+        return $suggestion;
+    }
+
+    /**
+     * Creates a person from reported data: not verified, without identity, password or mail. Without an
+     * address the person is only listed (no login; only services without an email requirement). The
+     * username must be checked by the caller (proposeUsername(), UsernameRules).
+     */
+    public function createPerson(?string $name, ?string $email, ?string $firstName = null, ?string $lastName = null, ?string $username = null, string $source = 'import'): User
     {
         $email = $email === null || trim($email) === '' ? null : mb_strtolower(trim($email));
         $name = trim((string) $name);
@@ -252,8 +297,13 @@ class PersonRegister
         $user = new User;
         $user->forceFill([
             'name' => Str::limit($name !== '' ? $name : ($email !== null ? Str::before($email, '@') : __('Unnamed person')), 255, ''),
+            'first_name' => filled($firstName) ? Str::limit(trim((string) $firstName), 100, '') : null,
+            'last_name' => filled($lastName) ? Str::limit(trim((string) $lastName), 100, '') : null,
             'email' => $email,
-        ])->save();
+        ]);
+        $user->username = $username;
+        $user->usernameSource = $username !== null ? $source : null;
+        $user->save();
 
         $this->usersByName = null;
 

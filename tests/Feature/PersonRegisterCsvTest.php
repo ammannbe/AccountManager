@@ -90,10 +90,10 @@ class PersonRegisterCsvTest extends TestCase
         $lines = explode("\n", trim($csv));
 
         $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
-        $this->assertSame("\xEF\xBB\xBF".'service;external_id;app_email;app_name;person_email;person_name', $lines[0]);
-        $this->assertSame('shoppinglist;1;anna@example.test;"\'=HYPERLINK(""http://evil.test"")";anna@example.test;"Test Anna"', $lines[1]);
-        $this->assertSame("recipes;'-2;bob@example.test;'@SUM(A1);;", $lines[2]);
-        $this->assertSame("recipes;3;carla@example.test;'+Carla;;", $lines[3]);
+        $this->assertSame("\xEF\xBB\xBF".'service;external_id;app_email;app_name;person_email;person_name;person_first_name;person_last_name;person_username', $lines[0]);
+        $this->assertSame('shoppinglist;1;anna@example.test;"\'=HYPERLINK(""http://evil.test"")";anna@example.test;"Test Anna";;;', $lines[1]);
+        $this->assertSame("recipes;'-2;bob@example.test;'@SUM(A1);;;;;", $lines[2]);
+        $this->assertSame("recipes;3;carla@example.test;'+Carla;;;;;", $lines[3]);
         $this->assertSame('Test Anna', $anna->name);
     }
 
