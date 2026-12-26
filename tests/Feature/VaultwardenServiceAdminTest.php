@@ -197,7 +197,7 @@ class VaultwardenServiceAdminTest extends TestCase
 
     public function test_moderators_cannot_edit_the_service_or_run_the_vaultwarden_actions(): void
     {
-        $vault = $this->vaultService();
+        $vault = $this->vaultService(['allow_delete' => true]);
         $anna = User::factory()->create(['email' => 'anna@example.test', 'oidc_sub' => 'sub-anna']);
         $account = ServiceAccount::factory()->for($anna)->for($vault)->create(['status' => AccountStatus::Active])->refresh();
         $calls = count($this->vaultwardenCalls());
@@ -211,7 +211,8 @@ class VaultwardenServiceAdminTest extends TestCase
         Livewire::test(EditService::class, ['record' => $vault->getRouteKey()])->assertForbidden();
 
         Livewire::test(ServiceAccountsRelationManager::class, ['ownerRecord' => $anna, 'pageClass' => EditUser::class])
-            ->assertActionHidden(TestAction::make('vaultwardenResendInvitation')->table($account));
+            ->assertActionHidden(TestAction::make('vaultwardenResendInvitation')->table($account))
+            ->assertActionHidden(TestAction::make('vaultwardenDeleteVault')->table($account));
 
         $this->assertCount($calls, $this->vaultwardenCalls());
         $this->assertNotNull($account->refresh()->external_id);

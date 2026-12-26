@@ -995,5 +995,19 @@
     "The invitation was not sent": "Die Einladung wurde nicht gesendet",
     "Vaultwarden sent the invitation again.": "Vaultwarden hat die Einladung erneut gesendet.",
     "Not sent: the person has registered by now.": "Nicht gesendet: Die Person hat sich inzwischen registriert.",
-    "Vaultwarden user id or address of an existing user to link it (a linked user is only disabled with the service setting); leave empty to link the user with the address of the person or to invite it.": "Vaultwarden-User-ID oder Adresse eines bestehenden Users, um ihn zu verknüpfen (ein verknüpfter User wird nur mit der Dienst-Einstellung deaktiviert); leer lassen, um den User mit der Adresse der Person zu verknüpfen oder einzuladen."
+    "Vaultwarden user id or address of an existing user to link it (a linked user is only disabled with the service setting); leave empty to link the user with the address of the person or to invite it.": "Vaultwarden-User-ID oder Adresse eines bestehenden Users, um ihn zu verknüpfen (ein verknüpfter User wird nur mit der Dienst-Einstellung deaktiviert); leer lassen, um den User mit der Adresse der Person zu verknüpfen oder einzuladen.",
+    "Delete vault in Vaultwarden": "Tresor in Vaultwarden löschen",
+    "Delete the vault of :name?": "Tresor von :name löschen?",
+    "This deletes the Vaultwarden user of :name (:email) with the whole vault, including all passwords, notes and attachments, irrevocably. Vaultwarden has no undo; only a backup of the server brings it back. The access in the AccountManager stays.": "Damit wird der Vaultwarden-User von :name (:email) mit dem ganzen Tresor unwiderruflich gelöscht, inklusive aller Passwörter, Notizen und Anhänge. Vaultwarden kann das nicht rückgängig machen; nur ein Backup des Servers bringt ihn zurück. Der Zugang im AccountManager bleibt.",
+    "Also for linked users": "Auch bei verknüpften Usern",
+    "This Vaultwarden user was not invited by the connector (it existed before or was linked by hand). Tick it only if its vault must go as well.": "Diesen Vaultwarden-User hat nicht der Konnektor eingeladen (er bestand schon vorher oder wurde von Hand verknüpft). Nur ankreuzen, wenn auch sein Tresor gelöscht werden muss.",
+    "Type the email address of the person to confirm": "Zur Bestätigung die E-Mail-Adresse der Person eintippen",
+    "The address does not match.": "Die Adresse stimmt nicht überein.",
+    "Delete vault irrevocably": "Tresor unwiderruflich löschen",
+    "You may not delete this vault.": "Du darfst diesen Tresor nicht löschen.",
+    "The vault was not deleted": "Der Tresor wurde nicht gelöscht",
+    "The vault was deleted in Vaultwarden.": "Der Tresor wurde in Vaultwarden gelöscht.",
+    "The Vaultwarden user was already gone.": "Der Vaultwarden-User war schon weg.",
+    "Allow deleting vaults": "Löschen von Tresoren erlauben",
+    "On: admins get «Delete vault in Vaultwarden» on the access of a person (with a confirmation, irrevocable). Off: vaults are never deleted from here. Removing an access never deletes a vault, it only disables the user.": "Ein: Admins erhalten beim Zugang einer Person «Tresor in Vaultwarden löschen» (mit Bestätigung, unwiderruflich). Aus: Tresore werden von hier aus nie gelöscht. Das Entfernen eines Zugangs löscht nie einen Tresor, es deaktiviert nur den User."
 }

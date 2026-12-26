@@ -160,6 +160,12 @@ class ServiceForm
                             ->state(fn (?Service $record): HtmlString|string => self::snapshotSummary($record))
                             ->columnSpanFull()
                             ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && $get('connector') === EmbyConnector::KEY),
+                        Toggle::make('connector_config.allow_delete')
+                            ->label(__('Allow deleting vaults'))
+                            ->helperText(__('On: admins get «Delete vault in Vaultwarden» on the access of a person (with a confirmation, irrevocable). Off: vaults are never deleted from here. Removing an access never deletes a vault, it only disables the user.'))
+                            ->default(false)
+                            ->columnSpanFull()
+                            ->visible(fn (Get $get): bool => self::isVaultwarden($get)),
                         Toggle::make('connector_config.suspend_linked_users')
                             ->label(__('Also disable linked users'))
                             ->helperText(fn (Get $get): string => self::isVaultwarden($get)
