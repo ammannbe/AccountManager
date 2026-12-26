@@ -50,4 +50,15 @@ interface IdentityProvider
      * Sends the user a one-time login code by e-mail (first login, setting up a passkey).
      */
     public function sendLoginCode(string $userId): void;
+
+    /**
+     * Sets the profile picture of a user (the re-encoded square JPEG of App\Avatars). OIDC clients get it
+     * through the provider's `picture` claim.
+     */
+    public function setProfilePicture(string $userId, string $jpeg): void;
+
+    /**
+     * Removes the profile picture of a user (the provider shows its default again); an unknown user is fine.
+     */
+    public function removeProfilePicture(string $userId): void;
 }
