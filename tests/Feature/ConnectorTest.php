@@ -6,9 +6,9 @@ use App\Accounts\Access;
 use App\Connectors\ConnectorException;
 use App\Connectors\ConnectorRegistry;
 use App\Connectors\Connectors;
+use App\Connectors\EmbyConnector;
 use App\Connectors\ManualConnector;
 use App\Connectors\OidcGroupConnector;
-use App\Connectors\WizarrConnector;
 use App\Enums\AccountStatus;
 use App\Enums\ConnectorAction;
 use App\Enums\ConnectorRunStatus;
@@ -71,11 +71,12 @@ class ConnectorTest extends TestCase
 
         $this->assertSame(ConnectorRegistry::DEFAULT, $service->fresh()?->connector);
         $this->assertInstanceOf(OidcGroupConnector::class, $registry->for($service));
-        $this->assertInstanceOf(WizarrConnector::class, $registry->connector('wizarr'));
+        $this->assertInstanceOf(EmbyConnector::class, $registry->connector('emby'));
+        $this->assertFalse($registry->has('wizarr'));
         $this->assertInstanceOf(ManualConnector::class, $registry->connector('manual'));
-        $this->assertSame(['oidc-group', 'wizarr', 'emby', 'manual'], array_keys($registry->options()));
+        $this->assertSame(['oidc-group', 'emby', 'manual'], array_keys($registry->options()));
         $this->assertTrue($registry->isPassive('oidc-group'));
-        $this->assertFalse($registry->isPassive('wizarr'));
+        $this->assertFalse($registry->isPassive('emby'));
 
         $registry->extend('custom', ManualConnector::class);
         $this->assertInstanceOf(ManualConnector::class, $registry->connector('custom'));
@@ -90,7 +91,7 @@ class ConnectorTest extends TestCase
 
     public function test_the_connector_config_is_stored_encrypted_and_hidden(): void
     {
-        $service = Service::factory()->create(['connector' => 'wizarr', 'connector_config' => ['base_url' => 'https://wizarr.test', 'api_key' => 'secret-key']]);
+        $service = Service::factory()->create(['connector' => 'emby', 'connector_config' => ['base_url' => 'https://emby.test', 'api_key' => 'secret-key']]);
 
         $raw = (string) Service::query()->toBase()->where('id', $service->id)->value('connector_config');
         $this->assertStringNotContainsString('secret-key', $raw);

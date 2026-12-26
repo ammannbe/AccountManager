@@ -87,7 +87,7 @@ class ServiceAccountsRelationManager extends RelationManager
                 ->visible(fn (): bool => Permissions::isAdmin())
                 ->helperText(fn (Get $get): string => Service::query()->find((int) $get('service_id'))?->connector === EmbyConnector::KEY
                     ? __('Emby user id or Emby username of an existing user to link it (a linked user is never deleted); leave empty to create the Emby user with the username of the person.')
-                    : __('Wizarr user id (number) or Wizarr username; leave empty to send an invitation.'))
+                    : __('Optional: id of the account in the service.'))
                 ->maxLength(255),
             Textarea::make('note')->label(__('Note'))->columnSpanFull(),
         ]);

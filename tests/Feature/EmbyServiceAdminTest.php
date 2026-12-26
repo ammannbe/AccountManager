@@ -208,7 +208,7 @@ class EmbyServiceAdminTest extends TestCase
 
     public function test_a_service_that_still_uses_wizarr_does_not_break_the_panel_or_the_portal(): void
     {
-        $service = Service::factory()->create(['key' => 'old-media', 'connector' => 'wizarr-gone', 'connector_config' => ['api_key' => 'k']]);
+        $service = Service::factory()->create(['key' => 'old-media', 'connector' => 'wizarr', 'connector_config' => ['api_key' => 'k']]);
         $user = User::factory()->create(['oidc_sub' => 'sub-u']);
         ServiceAccount::withoutEvents(fn () => ServiceAccount::factory()->for($user)->for($service)->create(['status' => AccountStatus::Active, 'external_id' => '10']));
 

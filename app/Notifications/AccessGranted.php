@@ -34,11 +34,6 @@ class AccessGranted extends Notification implements ShouldQueue
             ->subject(__('Access granted: :service', ['service' => $service->name]))
             ->line(__('You now have access to :service.', ['service' => $service->name]));
 
-        // The invitation follows in its own mail; the service cannot be used before.
-        if ($service->connector === 'wizarr') {
-            return $mail->line(__('You will get an invitation to create your account there in a separate mail.'));
-        }
-
         // Services with an own password (Emby): the person sets it in the portal, nothing is mailed.
         if ($service->connector === EmbyConnector::KEY) {
             return $mail->line(__('Set your password for :service in the portal under «My services»; your username there is your username here.', ['service' => $service->name]))

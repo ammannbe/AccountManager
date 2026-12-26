@@ -96,10 +96,8 @@ class ServiceForm
                             ->live()
                             ->columnSpanFull(),
                         TextInput::make('connector_config.base_url')
-                            ->label(fn (Get $get): string => $get('connector') === EmbyConnector::KEY ? __('Emby URL') : __('Wizarr URL'))
-                            ->helperText(fn (Get $get): string => $get('connector') === EmbyConnector::KEY
-                                ? __('Reachable from the AccountManager, e.g. http://emby:8096 or https://emby.example.com (http or https only; redirects are not followed).')
-                                : __('Reachable from the AccountManager, e.g. https://invite.example.com or an internal address.'))
+                            ->label(__('Emby URL'))
+                            ->helperText(__('Reachable from the AccountManager, e.g. http://emby:8096 or https://emby.example.com (http or https only; redirects are not followed).'))
                             ->url()
                             ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
                                 if (is_string($value) && $value !== '' && ! EmbyClient::validBaseUrl($value)) {
@@ -108,26 +106,22 @@ class ServiceForm
                             })
                             ->required()
                             ->maxLength(255)
-                            ->visible(fn (Get $get): bool => in_array($get('connector'), ['wizarr', EmbyConnector::KEY], true)),
+                            ->visible(fn (Get $get): bool => $get('connector') === EmbyConnector::KEY),
                         TextInput::make('connector_config.public_url')
-                            ->label(fn (Get $get): string => $get('connector') === EmbyConnector::KEY ? __('Public Emby URL') : __('Public Wizarr URL'))
-                            ->helperText(fn (Get $get): string => $get('connector') === EmbyConnector::KEY
-                                ? __('Optional: where «Open» in the portal leads if the Emby URL is internal; empty = the URL of the service.')
-                                : __('Optional: base of the invitation links if the Wizarr URL is internal.'))
+                            ->label(__('Public Emby URL'))
+                            ->helperText(__('Optional: where «Open» in the portal leads if the Emby URL is internal; empty = the URL of the service.'))
                             ->url()
                             ->maxLength(255)
-                            ->visible(fn (Get $get): bool => in_array($get('connector'), ['wizarr', EmbyConnector::KEY], true)),
+                            ->visible(fn (Get $get): bool => $get('connector') === EmbyConnector::KEY),
                         TextInput::make('connector_api_key')
                             ->label(__('API key'))
-                            ->helperText(fn (?Service $record, Get $get): string => match (true) {
-                                $record !== null && filled($record->connectorSetting('api_key')) && $record->connector === $get('connector') => __('Set. Leave empty to keep it.'),
-                                $get('connector') === EmbyConnector::KEY => __('Emby dashboard → Advanced → API keys. Stored encrypted, never shown again.'),
-                                default => __('Wizarr → Settings → API keys.'),
-                            })
+                            ->helperText(fn (?Service $record, Get $get): string => $record !== null && filled($record->connectorSetting('api_key')) && $record->connector === $get('connector')
+                                ? __('Set. Leave empty to keep it.')
+                                : __('Emby dashboard → Advanced → API keys. Stored encrypted, never shown again.'))
                             ->password()
                             ->required(fn (?Service $record, Get $get): bool => $record === null || blank($record->connectorSetting('api_key')) || $record->connector !== $get('connector'))
                             ->maxLength(255)
-                            ->visible(fn (Get $get): bool => in_array($get('connector'), ['wizarr', EmbyConnector::KEY], true)),
+                            ->visible(fn (Get $get): bool => $get('connector') === EmbyConnector::KEY),
                         TextInput::make('connector_config.template_user')
                             ->label(__('Template user'))
                             ->helperText(__('Name or id of a (disabled) Emby user whose libraries, permissions, parental control and languages new users get, e.g. 0_VORLAGE. Never copied: the admin flag.'))
@@ -148,43 +142,12 @@ class ServiceForm
                             ->state(fn (?Service $record): HtmlString|string => self::snapshotSummary($record))
                             ->columnSpanFull()
                             ->visible(fn (Get $get, string $operation): bool => $operation === 'edit' && $get('connector') === EmbyConnector::KEY),
-                        TextInput::make('connector_config.server_id')
-                            ->label(__('Server ID in Wizarr'))
-                            ->helperText(__('Id of the media server in Wizarr (GET /api/servers).'))
-                            ->integer()
-                            ->minValue(1)
-                            ->required()
-                            ->visible(fn (Get $get): bool => $get('connector') === 'wizarr'),
-                        TagsInput::make('connector_config.library_ids')
-                            ->label(__('Library IDs'))
-                            ->helperText(__('Optional: Wizarr ids of the libraries (GET /api/libraries); empty = all enabled libraries.'))
-                            ->nestedRecursiveRules(['integer', 'min:1'])
-                            ->visible(fn (Get $get): bool => $get('connector') === 'wizarr'),
-                        Select::make('connector_config.expires_in_days')
-                            ->label(__('Invitation valid for'))
-                            ->options([1 => __('1 day'), 7 => __('7 days'), 30 => __('30 days')])
-                            ->placeholder(__('Unlimited'))
-                            ->visible(fn (Get $get): bool => $get('connector') === 'wizarr'),
-                        TextInput::make('connector_config.duration')
-                            ->label(__('Access duration (days)'))
-                            ->helperText(__('Optional: Wizarr ends the access after this many days; empty = unlimited.'))
-                            ->integer()
-                            ->minValue(1)
-                            ->visible(fn (Get $get): bool => $get('connector') === 'wizarr'),
-                        Toggle::make('connector_config.allow_downloads')
-                            ->label(__('Allow downloads'))
-                            ->visible(fn (Get $get): bool => $get('connector') === 'wizarr'),
-                        Toggle::make('connector_config.allow_live_tv')
-                            ->label(__('Allow live TV'))
-                            ->visible(fn (Get $get): bool => $get('connector') === 'wizarr'),
                         Toggle::make('connector_config.suspend_linked_users')
                             ->label(__('Also disable linked users'))
-                            ->helperText(fn (Get $get): string => $get('connector') === EmbyConnector::KEY
-                                ? __('Users linked by "ID in the service" (or adopted from Wizarr) were not created by the connector and are never deleted. Off: suspending leaves them enabled in Emby and mails the admins to disable them by hand. On: suspending disables them in Emby as well (Emby administrators never).')
-                                : __('Users linked by "ID in the service" were not created by the connector. Off: suspending leaves them in Wizarr and mails the admins to disable them by hand; removing the access never deletes them. On: suspending disables them in Wizarr; caution, Wizarr deletes a user (with the account in the media server) if the disable fails or the server cannot disable users.'))
+                            ->helperText(__('Users linked by "ID in the service" (or adopted from Wizarr) were not created by the connector and are never deleted. Off: suspending leaves them enabled in Emby and mails the admins to disable them by hand. On: suspending disables them in Emby as well (Emby administrators never).'))
                             ->default(false)
                             ->columnSpanFull()
-                            ->visible(fn (Get $get): bool => in_array($get('connector'), ['wizarr', EmbyConnector::KEY], true)),
+                            ->visible(fn (Get $get): bool => $get('connector') === EmbyConnector::KEY),
                         Textarea::make('connector_config.instructions')
                             ->label(__('Instructions for the user'))
                             ->helperText(__('Shown in the portal to users with access, e.g. where and how to log in. No passwords.'))
@@ -281,10 +244,10 @@ class ServiceForm
         $config = array_filter((array) ($data['connector_config'] ?? []), fn (mixed $value): bool => $value !== null && $value !== '' && $value !== []);
         $apiKey = trim((string) ($data['connector_api_key'] ?? ''));
         $connector = $data['connector'] ?? null;
-        // Stored values only count for the same connector (a Wizarr key is no Emby key).
+        // Stored values only count for the same connector (a key of another connector is no Emby key).
         $same = $record !== null && $record->connector === $connector;
 
-        if (in_array($connector, ['wizarr', EmbyConnector::KEY], true)) {
+        if ($connector === EmbyConnector::KEY) {
             $config['api_key'] = $apiKey !== '' ? $apiKey : ($same ? $record->connectorSetting('api_key') : null);
         }
 

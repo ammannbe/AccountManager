@@ -6,7 +6,10 @@ use App\Connectors\Connectors;
 use App\Connectors\EmbyConnector;
 use App\Enums\AccountStatus;
 use App\Enums\AuditAction;
+use App\Enums\ConnectorAction;
+use App\Enums\ConnectorRunStatus;
 use App\Models\AuditLog;
+use App\Models\ConnectorRun;
 use App\Models\Service;
 use App\Models\ServiceAccount;
 use App\Models\User;
@@ -155,6 +158,27 @@ class WizarrAdoptionTest extends TestCase
         $this->adopt()->expectsOutputToContain('is linked with another access already')->run();
 
         $this->assertSame(1, ServiceAccount::query()->where('external_id', $this->users['anna']['Id'])->count());
+    }
+
+    public function test_the_migration_switches_wizarr_services_to_emby_and_keeps_only_what_applies(): void
+    {
+        $media = Service::factory()->create(['key' => 'media', 'connector' => 'wizarr', 'connector_config' => [
+            'base_url' => 'http://wizarr:5690', 'api_key' => 'wizarr-key', 'server_id' => 1, 'expires_in_days' => 7, 'suspend_linked_users' => true,
+        ]]);
+        $plain = Service::factory()->create(['key' => 'old', 'connector' => 'wizarr', 'connector_config' => null]);
+        $account = $this->account('kim', AccountStatus::Active, '20', ['state' => 'active']);
+        $run = ConnectorRun::query()->create(['service_id' => $media->id, 'service_account_id' => $account->id, 'user_id' => $account->user_id, 'connector' => 'wizarr', 'action' => ConnectorAction::Suspend]);
+
+        $migration = require database_path('migrations/2026_12_27_300000_switch_wizarr_services_to_emby.php');
+        $migration->up();
+
+        $media->refresh();
+        $this->assertSame('emby', $media->connector);
+        $this->assertSame(['suspend_linked_users' => true], $media->connector_config);
+        $this->assertSame('emby', $plain->refresh()->connector);
+        $this->assertNull($plain->connector_config);
+        $this->assertSame(ConnectorRunStatus::Skipped, $run->refresh()->status);
+        $this->assertSame('emby', $this->emby->refresh()->connector);
     }
 
     public function test_only_services_of_the_emby_connector(): void

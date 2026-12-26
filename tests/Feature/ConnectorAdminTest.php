@@ -42,64 +42,18 @@ class ConnectorAdminTest extends TestCase
         Filament::setCurrentPanel('admin');
     }
 
-    public function test_admins_configure_the_wizarr_connector_of_a_service(): void
+    public function test_switching_the_connector_keeps_only_what_the_new_one_needs(): void
     {
-        Livewire::test(CreateService::class)
-            ->fillForm(['name' => 'Emby', 'key' => 'emby', 'type' => ServiceType::External, 'connector' => 'wizarr'])
-            ->call('create')
-            ->assertHasFormErrors(['connector_config.base_url' => 'required', 'connector_config.server_id' => 'required', 'connector_api_key' => 'required']);
-
-        Livewire::test(CreateService::class)
-            ->fillForm([
-                'name' => 'Emby',
-                'key' => 'emby',
-                'type' => ServiceType::External,
-                'connector' => 'wizarr',
-                'connector_config.base_url' => 'http://wizarr:5690',
-                'connector_config.server_id' => '1',
-                'connector_config.library_ids' => ['2', '3'],
-                'connector_config.expires_in_days' => '7',
-                'connector_api_key' => 'first-key',
-            ])
-            ->call('create')
-            ->assertHasNoFormErrors();
-
-        $emby = Service::query()->where('key', 'emby')->firstOrFail();
-        $this->assertSame('wizarr', $emby->connector);
-        $this->assertSame('first-key', $emby->connectorSetting('api_key'));
-        $this->assertSame(['2', '3'], $emby->connectorSetting('library_ids'));
-        $this->assertFalse((bool) $emby->connectorSetting('suspend_linked_users', false));
-
-        // The key never goes to the browser and stays when the field is left empty.
-        $edit = Livewire::test(EditService::class, ['record' => $emby->getRouteKey()]);
-        $this->assertArrayNotHasKey('api_key', $edit->get('data.connector_config'));
-        $edit->assertDontSee('first-key')
-            ->fillForm(['connector_config.public_url' => 'https://invite.example.com'])
-            ->call('save')
-            ->assertHasNoFormErrors();
-        $emby->refresh();
-        $this->assertSame('first-key', $emby->connectorSetting('api_key'));
-        $this->assertSame('https://invite.example.com', $emby->connectorSetting('public_url'));
+        $emby = Service::factory()->create(['key' => 'emby', 'type' => ServiceType::External, 'connector' => 'emby', 'connector_config' => [
+            'base_url' => 'http://emby:8096', 'api_key' => 'first-key', 'template_user' => '0_VORLAGE', 'template_snapshot' => ['policy' => []],
+        ]]);
 
         Livewire::test(EditService::class, ['record' => $emby->getRouteKey()])
-            ->assertSee('Also disable linked users')
-            ->fillForm(['connector_config.suspend_linked_users' => true])
-            ->call('save')
-            ->assertHasNoFormErrors();
-        $this->assertTrue($emby->refresh()->connectorSetting('suspend_linked_users'));
-        $this->assertSame('first-key', $emby->connectorSetting('api_key'));
-
-        Livewire::test(EditService::class, ['record' => $emby->getRouteKey()])
-            ->fillForm(['connector_api_key' => 'second-key'])
-            ->call('save')
-            ->assertHasNoFormErrors();
-        $this->assertSame('second-key', $emby->refresh()->connectorSetting('api_key'));
-
-        // Switching to manual keeps only what the manual connector needs.
-        Livewire::test(EditService::class, ['record' => $emby->getRouteKey()])
+            ->assertDontSee('first-key')
             ->fillForm(['connector' => 'manual', 'connector_config.instructions' => 'Log in at emby.example.com'])
             ->call('save')
             ->assertHasNoFormErrors();
+
         $this->assertSame(['instructions' => 'Log in at emby.example.com'], $emby->refresh()->connector_config);
     }
 
@@ -118,28 +72,26 @@ class ConnectorAdminTest extends TestCase
     public function test_the_user_page_shows_the_connector_state_log_and_retry(): void
     {
         Queue::fake();
-        $emby = Service::factory()->create(['name' => 'Emby', 'connector' => 'wizarr', 'access_group' => null, 'connector_config' => ['base_url' => 'http://wizarr:5690', 'api_key' => 'k', 'server_id' => 1]]);
+        $emby = Service::factory()->create(['name' => 'Emby', 'connector' => 'emby', 'access_group' => null, 'connector_config' => ['base_url' => 'http://emby:8096', 'api_key' => 'k']]);
         $user = User::factory()->create();
-        $account = ServiceAccount::factory()->for($user)->for($emby)->create([
-            'status' => AccountStatus::Active,
-            'connector_data' => ['state' => 'invited', 'invitation_id' => 5, 'invitation_url' => 'https://invite.example.com/j/ABC'],
-        ]);
-        ConnectorRun::query()->firstOrFail()->update(['status' => ConnectorRunStatus::Failed, 'message' => 'Wizarr is not reachable: timeout']);
+        $account = ServiceAccount::factory()->for($user)->for($emby)->create(['status' => AccountStatus::Active]);
+        ConnectorRun::query()->firstOrFail()->update(['status' => ConnectorRunStatus::Failed, 'message' => 'Emby is not reachable: timeout']);
 
         $manager = fn () => Livewire::test(ServiceAccountsRelationManager::class, ['ownerRecord' => $user, 'pageClass' => EditUser::class]);
 
-        $manager()->assertOk()->assertSee('Invitation open');
+        // The person has no username yet, so the Emby user cannot be created.
+        $manager()->assertOk()->assertSee('Username missing: set the username of the person, then «Retry»');
 
         $manager()->mountAction(TestAction::make('connectorLog')->table($account))
-            ->assertMountedActionModalSee(['Provision', 'Wizarr is not reachable: timeout']);
+            ->assertMountedActionModalSee(['Provision', 'Emby is not reachable: timeout']);
 
         $manager()->callAction(TestAction::make('connectorRetry')->table($account));
         $this->assertSame(2, ConnectorRun::query()->where('action', ConnectorAction::Provision)->count());
         Queue::assertPushed(RunConnector::class, 2);
 
-        // A redeemed invitation that could not be matched: the admin enters the Wizarr user id.
-        $manager()->callAction(TestAction::make('edit')->table($account), ['external_id' => '12'])->assertHasNoFormErrors();
-        $this->assertSame('12', $account->fresh()?->external_id);
+        // An existing Emby user: the admin enters its name or id.
+        $manager()->callAction(TestAction::make('edit')->table($account), ['external_id' => 'juna'])->assertHasNoFormErrors();
+        $this->assertSame('juna', $account->fresh()?->external_id);
     }
 
     public function test_the_user_page_shows_when_a_service_was_requested_and_approved(): void
@@ -159,27 +111,28 @@ class ConnectorAdminTest extends TestCase
             ->assertTableColumnFormattedStateSet('approved_at', 'Dec 24, 2026 11:30:00', $account);
     }
 
-    public function test_the_user_page_shows_the_linked_wizarr_user_and_a_pending_manual_suspend(): void
+    public function test_the_user_page_shows_the_linked_emby_user_and_a_pending_manual_suspend(): void
     {
-        $emby = Service::factory()->create(['name' => 'Emby', 'connector' => 'wizarr', 'access_group' => null, 'connector_config' => ['base_url' => 'http://wizarr:5690', 'api_key' => 'k', 'server_id' => 1]]);
+        $emby = Service::factory()->create(['name' => 'Emby', 'connector' => 'emby', 'access_group' => null, 'connector_config' => ['base_url' => 'http://emby:8096', 'api_key' => 'k']]);
         $user = User::factory()->create();
-        $data = ['state' => 'active', 'matched_id' => '10', 'matched_at' => now()->toIso8601String(), 'wizarr_username' => 'juna', 'origin' => 'linked'];
+        $data = ['source' => 'emby', 'state' => 'active', 'matched_id' => 'abc10', 'origin' => 'linked'];
         $account = ServiceAccount::withoutEvents(fn (): ServiceAccount => ServiceAccount::factory()->for($user)->for($emby)->create([
             'status' => AccountStatus::Active,
-            'external_id' => '10',
+            'external_id' => 'abc10',
+            'external_username' => 'juna',
             'connector_data' => $data,
         ]));
 
         $manager = fn () => Livewire::test(ServiceAccountsRelationManager::class, ['ownerRecord' => $user, 'pageClass' => EditUser::class]);
 
-        $manager()->assertOk()->assertSee('Linked with Wizarr user juna (ID 10)')->assertDontSee('Failed');
+        $manager()->assertOk()->assertSee('Linked with Emby user juna (ID abc10)')->assertDontSee('Failed');
 
         $account->forceFill(['status' => AccountStatus::Suspended, 'connector_data' => $data + ['manual_suspend' => true]])->saveQuietly();
-        $manager()->assertSee('Not disabled in Wizarr: disable juna by hand');
+        $manager()->assertSee('Not disabled in Emby: disable juna by hand');
 
         // The user only sees the plain state in the portal.
         $account->forceFill(['status' => AccountStatus::Active, 'connector_data' => $data])->saveQuietly();
-        $this->actingAs($user)->get('/')->assertOk()->assertSee('Account created')->assertDontSee('Linked with Wizarr user');
+        $this->actingAs($user)->get('/')->assertOk()->assertSee('Account created')->assertDontSee('Linked with Emby user');
     }
 
     public function test_accounts_of_services_with_the_default_connector_have_no_connector_actions(): void
