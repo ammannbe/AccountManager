@@ -5,6 +5,7 @@ namespace App\Connectors;
 use App\Audit\Audit;
 use App\Connectors\Vaultwarden\VaultwardenClient;
 use App\Connectors\Vaultwarden\VaultwardenUser;
+use App\Connectors\Vaultwarden\VaultwardenUserSync;
 use App\Enums\AuditAction;
 use App\Enums\ConnectorAction;
 use App\Models\Service;
@@ -28,13 +29,14 @@ use Illuminate\Support\Facades\Notification;
  *
  * Config (services.connector_config, encrypted): base_url, admin_token (the plain ADMIN_TOKEN),
  * optional public_url (for «Open»), allow_delete, suspend_linked_users. connectors:check lists the
- * Vaultwarden users in «Users per service» and notices registrations and deleted users.
+ * Vaultwarden users in «Users per service» (Vaultwarden\VaultwardenUserSync) and notices
+ * registrations and deleted users.
  * Connector data of an account: source 'vaultwarden', origin created|linked, state
  * invited|active|suspended|disabled|removed (disabled: disabled in Vaultwarden, not by the
  * connector), matched_id, inviting (an invitation being sent, for retries), invited_at,
  * registered_at, manual_suspend.
  */
-class VaultwardenConnector implements ChecksExternalState, ServiceConnector
+class VaultwardenConnector implements ChecksExternalState, ListsServiceUsers, ServiceConnector
 {
     public const KEY = 'vaultwarden';
 
@@ -52,7 +54,7 @@ class VaultwardenConnector implements ChecksExternalState, ServiceConnector
 
     public const LINKED = 'linked';
 
-    public function __construct(private readonly Audit $audit, private readonly Connectors $connectors) {}
+    public function __construct(private readonly Audit $audit, private readonly Connectors $connectors, private readonly VaultwardenUserSync $users) {}
 
     public function provision(ServiceAccount $account): ConnectorResult
     {
@@ -257,7 +259,8 @@ class VaultwardenConnector implements ChecksExternalState, ServiceConnector
             return;
         }
 
-        $users = collect(self::client($service)->users())->keyBy('id');
+        $list = self::client($service)->users();
+        $users = collect($list)->keyBy('id');
 
         ServiceAccount::query()
             ->where('service_id', $service->id)
@@ -284,6 +287,8 @@ class VaultwardenConnector implements ChecksExternalState, ServiceConnector
                     $this->connectors->log($account, ConnectorAction::Check, ConnectorResult::done('Vaultwarden user '.$this->label($account).": {$before} → {$after}."));
                 }
             });
+
+        $this->users->sync($service, $list);
     }
 
     /**
