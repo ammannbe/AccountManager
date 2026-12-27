@@ -6,12 +6,11 @@ die OIDC-Apps über den `picture`-Claim) und an die Emby-User der Person (KONZEP
 ## 1. Bild setzen und entfernen
 
 - **Selbst im Portal** («Profil» → «Profilbild»): JPEG, PNG oder WebP bis 5 MB
-  (`AVATAR_MAX_UPLOAD_KB`), Häkchen «Ich bin einverstanden, dass dieses Bild in meinen Diensten
-  angezeigt wird» ist Pflicht. «Bild entfernen» löscht es hier und in den Diensten.
+  (`AVATAR_MAX_UPLOAD_KB`). Mit dem Hochladen ist die Verteilung bestätigt (kein Häkchen). «Bild
+  entfernen» löscht es hier und in den Diensten.
 - **Im Admin-Bereich** (Personenseite → «Avatar»): Admins und Moderatoren ab Stufe 2 für die
   Personen, die sie verwalten (nie Admins, sich selbst oder gleiche/höhere Stufen; das eigene Bild
-  im Portal). «Avatar hochladen» mit Zuschneiden (Filament-Bildeditor, 1:1) und dem Häkchen «Die
-  Person ist einverstanden …» (Hinweis «Nur mit Einwilligung der Person»), «Avatar entfernen»
+  im Portal). «Avatar hochladen» mit Zuschneiden (Filament-Bildeditor, 1:1), «Avatar entfernen»
   (Moderation), «Avatare neu verteilen». Jede Aktion prüft die Berechtigung (`manage-avatars`) auf
   dem Server und steht im Änderungsprotokoll.
 - **Prüfung und Neucodierung** (`App\Avatars\AvatarImage`): der Typ kommt aus dem Inhalt (finfo),
@@ -24,19 +23,21 @@ die OIDC-Apps über den `picture`-Claim) und an die Emby-User der Person (KONZEP
   `GET /avatars/{user}?v=<version>` mit Login, für die Person selbst und Admins/Moderatoren ab Stufe 2
   (sonst `404`); `Cache-Control: private` (mit aktueller Version `immutable`), ETag, `nosniff`.
   Löschen der Person löscht die Datei.
-- **Änderungsprotokoll:** `avatar.set` (Quelle, Einwilligung), `avatar.removed`, `avatar.imported`
-  (Dienst- und Zugangs-ID), `avatar.consent_confirmed`, `avatar.synced` (Ziel, Zugangs-ID, Aktion).
+- **Änderungsprotokoll:** `avatar.set` (Quelle), `avatar.removed`, `avatar.imported`
+  (Dienst- und Zugangs-ID), `avatar.synced` (Ziel, Zugangs-ID, Aktion). `avatar.consent_confirmed`
+  wird nicht mehr geschrieben, ältere Einträge bleiben lesbar.
   Nie Bildinhalt oder Dateiname.
 
 ## 2. Verteilung
 
-Nur Bilder **mit Einwilligung** werden verteilt. Jeder Versand ist eine Zeile in `avatar_syncs`
+Jedes gespeicherte Bild wird **sofort** verteilt (`avatar_consent_at` hält fest, wann es freigegeben
+wurde; ältere Zeilen ohne Zeitpunkt gelten ebenfalls als freigegeben). Jeder Versand ist eine Zeile in `avatar_syncs`
 (Ziel, Aktion, Version, Status, Versuche, Meldung) und ein Job `SyncAvatar` in der Queue (5 Versuche,
 Abstände 1 min bis 3 h; abgelehnter Schlüssel oder unbekannter Endpunkt endgültig). Die Personenseite
 zeigt den letzten Stand pro Ziel. Ein veralteter Auftrag (inzwischen neues Bild oder entfernt) wird
 übersprungen.
 
-Auslöser: Hochladen, Einwilligung bestätigen, Entfernen; eine neue Identität in Pocket ID (`oidc_sub`
+Auslöser: Hochladen, Übernahme aus Emby, Entfernen; eine neue Identität in Pocket ID (`oidc_sub`
 gesetzt); ein Emby-Zugang bekommt seinen Emby-User (neu angelegt, von Hand verknüpft oder übernommen).
 Nachholen: `php artisan avatars:sync [--user=<id>] [--dry-run] [--force]` (sendet nur, was fehlt:
 Ziele mit der aktuellen Version erledigt oder in der Queue zählen nicht, `--force` sendet trotzdem;
@@ -78,10 +79,8 @@ Einrichtung erfolgreich (der Bild-Auftrag ist ein eigener Job).
 Für Personen ohne Avatar mit Emby-Zugang: «Avatar aus Emby übernehmen» (Personenseite, nur Admins)
 oder `php artisan avatars:import-emby <dienst> [--dry-run]`. Liest
 `GET /Users/{id}/Images/Primary` (`404` = kein Bild), prüft und codiert das Bild wie einen Upload und
-speichert es **ohne Einwilligung** («übernommen, Einwilligung offen»). Es wird nicht verteilt, bis
-ein Admin «Einwilligung bestätigen» wählt (nachdem die Person zugestimmt hat); erst dann geht es an
-Pocket ID und die übrigen Emby-User. Emby wird dabei nur gelesen. Die Person sieht im Portal den
-Hinweis und kann jederzeit ein eigenes Bild hochladen oder es entfernen.
+verteilt es wie ein Upload **sofort** an Pocket ID und die Emby-User der Person (auch an den, von dem
+es stammt). Die Person kann jederzeit ein eigenes Bild hochladen oder es entfernen.
 
 ## 4. Betrieb
 

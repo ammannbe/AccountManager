@@ -169,7 +169,7 @@ Entfernen mit `DELETE /Users/{id}/Images/Primary` (`404` = kein Bild). Ein neuer
 es direkt nach dem Anlegen als eigener Job; schlägt das fehl, bleibt die Einrichtung erfolgreich
 (Protokoll auf der Personenseite, `avatars:sync` holt es nach). «Avatar aus Emby übernehmen»
 (nur Admins) bzw. `avatars:import-emby <dienst>` liest `GET /Users/{id}/Images/Primary` und
-speichert das Bild ohne Einwilligung; verteilt wird es erst nach «Einwilligung bestätigen».
+speichert das Bild und verteilt es sofort wie einen Upload.
 
 ## 6. Umstieg von Wizarr
 
