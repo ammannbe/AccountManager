@@ -63,7 +63,7 @@ Route::middleware('auth')->group(function () {
     });
     Route::get('profile', [ProfileController::class, 'edit'])->name('profile');
     Route::put('profile', [ProfileController::class, 'update'])->middleware('throttle:10,1')->name('profile.update');
-    // Own avatar (App\Avatars): upload with consent, remove; the picture only for the person and staff.
+    // Own avatar (App\Avatars): upload (distributes it), remove; the picture only for the person and staff.
     Route::put('profile/avatar', [AvatarController::class, 'update'])->middleware('throttle:10,1')->name('profile.avatar');
     Route::delete('profile/avatar', [AvatarController::class, 'destroy'])->middleware('throttle:10,1')->name('profile.avatar.destroy');
     Route::get('avatars/{user}', [AvatarController::class, 'show'])->whereNumber('user')->middleware('throttle:300,1')->name('avatars.show');

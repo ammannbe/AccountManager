@@ -9,6 +9,8 @@ use App\Enums\AccountStatus;
 use App\Enums\AuditAction;
 use App\Enums\AvatarSource;
 use App\Enums\ConnectorRunStatus;
+use App\Identity\IdentityProvider;
+use App\Identity\PocketIdProvider;
 use App\Jobs\SyncAvatar;
 use App\Models\AuditLog;
 use App\Models\AvatarSync;
@@ -16,8 +18,11 @@ use App\Models\ConnectorRun;
 use App\Models\Service;
 use App\Models\ServiceAccount;
 use App\Models\User;
+use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -91,7 +96,7 @@ class AvatarDistributionTest extends TestCase
     public function test_emby_gets_the_picture_base64_encoded_and_removal_deletes_it(): void
     {
         $account = $this->linkedEmbyAccount();
-        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person, consent: true);
+        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person);
         $stored = $this->avatars()->contents($this->anna->refresh());
 
         $this->assertSame($stored, $this->embyImages[$account->external_id] ?? null);
@@ -113,7 +118,7 @@ class AvatarDistributionTest extends TestCase
 
     public function test_a_new_emby_account_gets_the_avatar_after_it_was_created(): void
     {
-        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person, consent: true);
+        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person);
 
         $account = ServiceAccount::factory()->for($this->anna)->for($this->emby)->create(['status' => AccountStatus::Active])->refresh();
 
@@ -127,7 +132,7 @@ class AvatarDistributionTest extends TestCase
 
     public function test_a_failing_picture_never_fails_the_provisioning(): void
     {
-        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person, consent: true);
+        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person);
         $this->embyFailures['POST /Users/{id}/Images/Primary'] = 500;
 
         $account = ServiceAccount::factory()->for($this->anna)->for($this->emby)->create(['status' => AccountStatus::Active])->refresh();
@@ -146,7 +151,7 @@ class AvatarDistributionTest extends TestCase
     {
         $account = $this->linkedEmbyAccount();
         Queue::fake();
-        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person, consent: true);
+        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person);
         Queue::assertPushed(SyncAvatar::class, 2);
 
         $sync = AvatarSync::query()->where('target', Avatars::TARGET_EMBY)->sole();
@@ -181,9 +186,9 @@ class AvatarDistributionTest extends TestCase
     {
         $this->linkedEmbyAccount();
         Queue::fake();
-        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person, consent: true);
+        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person);
         $old = AvatarSync::query()->where('target', Avatars::TARGET_EMBY)->sole();
-        $this->avatars()->store($this->anna->refresh(), $this->jpegBytes(), AvatarSource::Person, consent: true);
+        $this->avatars()->store($this->anna->refresh(), $this->jpegBytes(), AvatarSource::Person);
 
         (new SyncAvatar($old))->withFakeQueueInteractions()->handle($this->avatars());
 
@@ -196,7 +201,7 @@ class AvatarDistributionTest extends TestCase
         $listed = User::factory()->create(['oidc_sub' => null]);
         ServiceAccount::factory()->for($listed)->for($this->emby)->create(['status' => AccountStatus::Requested]);
 
-        $this->avatars()->store($listed, $this->pngBytes(), AvatarSource::Staff, consent: true);
+        $this->avatars()->store($listed, $this->pngBytes(), AvatarSource::Staff);
 
         $this->assertSame(0, AvatarSync::query()->count());
         $this->assertSame([], $this->provider->pictureCalls);
@@ -207,7 +212,7 @@ class AvatarDistributionTest extends TestCase
         $this->fakeIdentityProvider(manages: false);
         $account = $this->linkedEmbyAccount();
 
-        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person, consent: true);
+        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person);
 
         $this->assertSame([Avatars::TARGET_EMBY], AvatarSync::query()->pluck('target')->all());
         $this->assertArrayHasKey((string) $account->external_id, $this->embyImages);
@@ -216,7 +221,7 @@ class AvatarDistributionTest extends TestCase
     public function test_a_new_identity_gets_the_avatar(): void
     {
         $person = User::factory()->create(['oidc_sub' => null]);
-        $this->avatars()->store($person, $this->pngBytes(), AvatarSource::Staff, consent: true);
+        $this->avatars()->store($person, $this->pngBytes(), AvatarSource::Staff);
         $this->assertSame([], $this->provider->pictureCalls);
 
         $person->forceFill(['oidc_sub' => 'sub-new'])->save();
@@ -228,7 +233,7 @@ class AvatarDistributionTest extends TestCase
     {
         $account = $this->linkedEmbyAccount();
         Queue::fake();
-        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person, consent: true);
+        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Person);
         AvatarSync::query()->delete();
 
         $this->command('avatars:sync', ['--dry-run' => true])
@@ -258,7 +263,7 @@ class AvatarDistributionTest extends TestCase
             ->assertSuccessful();
     }
 
-    public function test_emby_pictures_are_taken_over_without_consent_and_not_distributed(): void
+    public function test_emby_pictures_are_taken_over_and_distributed_right_away(): void
     {
         $account = $this->linkedEmbyAccount();
         $this->embyImages[$account->external_id] = $this->pngBytes(400, 400);
@@ -278,21 +283,64 @@ class AvatarDistributionTest extends TestCase
         $this->anna->refresh();
         $this->assertTrue($this->anna->hasAvatar());
         $this->assertSame(AvatarSource::Emby, $this->anna->avatar_source);
-        $this->assertNull($this->anna->avatar_consent_at);
-        $this->assertSame(0, AvatarSync::query()->count());
-        $this->assertSame([], $this->provider->pictureCalls);
+        $this->assertNotNull($this->anna->avatar_consent_at);
+        $this->assertSame(['set sub-anna'], $this->provider->pictureCalls);
+        $this->assertSame(2, AvatarSync::query()->where('action', Avatars::SET)->where('status', ConnectorRunStatus::Succeeded)->count());
+        $this->assertSame($this->avatars()->contents($this->anna), $this->embyImages[$account->external_id]);
         $this->assertSame(['service_id' => $this->emby->id, 'service_account_id' => $account->id], AuditLog::query()->where('action', AuditAction::AvatarImported)->sole()->context);
 
-        // Persons with an avatar are not candidates anymore; Emby was only read.
+        // Persons with an avatar are not candidates anymore; Emby only got the distributed picture.
         $this->command('avatars:import-emby', ['service' => 'emby'])->expectsOutputToContain('none 1')->assertSuccessful();
-        $this->assertSame([], array_filter($this->embyCalls(), fn (string $call): bool => ! str_starts_with($call, 'GET ')));
-
-        // An admin confirms the consent: now it goes out.
-        $this->avatars()->confirmConsent($this->anna);
-        $this->assertSame(['set sub-anna'], $this->provider->pictureCalls);
-        $this->assertSame(1, AuditLog::query()->where('action', AuditAction::AvatarConsentConfirmed)->count());
+        $this->assertSame(
+            ['POST /Users/'.$account->external_id.'/Images/Primary'],
+            array_values(array_filter($this->embyCalls(), fn (string $call): bool => ! str_starts_with($call, 'GET '))),
+        );
 
         $this->command('avatars:import-emby', ['service' => 'unknown'])->assertFailed();
+    }
+
+    public function test_a_portal_upload_without_any_consent_field_goes_to_pocket_id_and_emby(): void
+    {
+        $account = $this->linkedEmbyAccount();
+        $this->app->instance(IdentityProvider::class, new PocketIdProvider('https://login.example.com', 'api-key', apiVersion: 'v3'));
+        Http::swap(new HttpFactory(app('events')));
+        Http::preventStrayRequests();
+        Http::fake(fn (Request $request): PromiseInterface => str_starts_with($request->url(), 'https://login.example.com/')
+            ? Http::response('', 204)
+            : $this->embyAnswer($request));
+
+        $this->actingAs($this->anna)
+            ->put(route('profile.avatar'), ['avatar' => UploadedFile::fake()->createWithContent('bild.png', $this->pngBytes())])
+            ->assertRedirect(route('profile'))
+            ->assertSessionHasNoErrors();
+
+        $stored = (string) $this->avatars()->contents($this->anna->refresh());
+        $this->assertNotNull($this->anna->avatar_consent_at);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
+            && $request->url() === 'https://login.example.com/api/admin/users/sub-anna/profile-picture'
+            && collect($request->data())->firstWhere('name', 'file')['contents'] === $stored);
+        Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
+            && str_ends_with($request->url(), '/Users/'.$account->external_id.'/Images/Primary')
+            && $request->body() === base64_encode($stored));
+        $this->assertSame(2, AvatarSync::query()->where('status', ConnectorRunStatus::Succeeded)->count());
+        $this->assertSame(['source' => 'self'], AuditLog::query()->where('action', AuditAction::AvatarSet)->sole()->context);
+    }
+
+    public function test_older_avatars_without_a_release_time_are_distributed_by_avatars_sync(): void
+    {
+        $account = $this->linkedEmbyAccount();
+        Queue::fake();
+        $this->avatars()->store($this->anna, $this->pngBytes(), AvatarSource::Emby);
+        AvatarSync::query()->delete();
+        $this->anna->forceFill(['avatar_consent_at' => null])->save();
+
+        $this->assertTrue($this->avatars()->distributable($this->anna->refresh()));
+        $this->command('avatars:sync')
+            ->expectsOutputToContain('set #'.$this->anna->id.' → Login provider')
+            ->expectsOutputToContain('set #'.$this->anna->id.' → Emby')
+            ->expectsOutputToContain('2 avatar sync(s) queued.')
+            ->assertSuccessful();
+        $this->assertSame([null, $account->id], AvatarSync::query()->where('action', Avatars::SET)->orderBy('id')->pluck('service_account_id')->all());
     }
 
     public function test_an_invalid_emby_picture_is_not_taken_over(): void

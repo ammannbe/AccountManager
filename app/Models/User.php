@@ -37,7 +37,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $username "vorname.nachname", lower case, unique; not fillable, only admins override it (UsernameGenerator)
  * @property string|null $avatar_path Re-encoded square JPEG on the private disk (random name; not fillable, only App\Avatars\Avatars)
  * @property Carbon|null $avatar_updated_at
- * @property Carbon|null $avatar_consent_at Null: not distributed (taken over from a service, consent open)
+ * @property Carbon|null $avatar_consent_at When the picture was released for distribution (set on every store; null only on old rows, still distributed)
  * @property AvatarSource|null $avatar_source
  */
 #[Fillable(['name', 'first_name', 'last_name', 'email', 'password', 'billing_name', 'billing_street', 'billing_postal_code', 'billing_city', 'billing_country'])]

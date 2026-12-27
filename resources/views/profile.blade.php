@@ -15,9 +15,6 @@
         <p class="mb-4 text-sm text-stone-600">{{ __('Shown with your name in your services (login, Emby and apps that use the picture of the login). It is cropped to a square.') }}</p>
         <div class="mb-4 flex items-center gap-4">
             <x-avatar :user="$user" size="size-20" class="text-2xl" />
-            @if ($user->hasAvatar() && $user->avatar_consent_at === null)
-                <p class="notice">{{ __('Taken over from Emby. It is only passed on to your other services once your consent is confirmed.') }}</p>
-            @endif
         </div>
         <form method="POST" action="{{ route('profile.avatar') }}" enctype="multipart/form-data" class="flex flex-col gap-4">
             @csrf
@@ -26,10 +23,6 @@
                 <span class="label">{{ $user->hasAvatar() ? __('New picture') : __('Picture') }}</span>
                 <input type="file" name="avatar" accept="image/jpeg,image/png,image/webp" required class="field w-full py-2">
                 <span class="mt-1 block text-sm text-stone-500">{{ __('JPEG, PNG or WebP, at most :size MB.', ['size' => round(config('avatars.max_upload_kb') / 1024, 1)]) }}</span>
-            </label>
-            <label class="flex items-start gap-3 text-sm">
-                <input type="checkbox" name="consent" value="1" required class="mt-0.5 size-5 shrink-0 accent-brand">
-                <span>{{ __('I agree that this picture is shown in my services.') }}</span>
             </label>
             <x-button>{{ __('Upload picture') }}</x-button>
         </form>

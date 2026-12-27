@@ -54,7 +54,7 @@ final class Permissions
     /**
      * Upload, remove and redistribute the avatar of a person (level 2, only persons the actor manages;
      * everybody with a login manages the own one in the portal). Taking a picture over from a service
-     * and confirming its consent stay with the admins (ADMINISTER).
+     * stays with the admins (ADMINISTER).
      */
     public const MANAGE_AVATARS = 'manage-avatars';
 

@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Gate;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * The own avatar in the portal (upload with consent, remove) and the picture itself: never public,
+ * The own avatar in the portal (upload, which distributes it, and remove) and the picture itself: never public,
  * only for the person and for staff who may see persons (the panel); the URL carries the version
  * (random file name), so the browser may keep it privately.
  */
@@ -55,10 +55,7 @@ class AvatarController extends Controller
 
         $request->validate([
             'avatar' => ['required', 'file', 'max:'.(int) config('avatars.max_upload_kb', 5120)],
-            'consent' => ['accepted'],
-        ], [
-            'consent.accepted' => __('Please confirm that the picture may be shown in your services.'),
-        ], [
+        ], [], [
             'avatar' => __('Picture'),
         ]);
 
@@ -67,7 +64,7 @@ class AvatarController extends Controller
 
         try {
             // Checked by its content and re-encoded; the uploaded file itself is never stored.
-            $avatars->store($user, (string) $file->get(), AvatarSource::Person, consent: true);
+            $avatars->store($user, (string) $file->get(), AvatarSource::Person);
         } catch (InvalidAvatar $invalid) {
             return back()->withErrors(['avatar' => $invalid->getMessage()]);
         }

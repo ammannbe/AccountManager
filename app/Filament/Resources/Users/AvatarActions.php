@@ -14,15 +14,14 @@ use App\Models\ServiceAccount;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
-use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\FileUpload;
 use Filament\Notifications\Notification;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 
 /**
- * Avatar actions on the person page (App\Avatars\Avatars): upload (with the person's consent),
- * remove (moderation), redistribute; admins also take over a picture from Emby and confirm the
- * consent of such a picture. Each action checks the ability again on the server and is audited.
+ * Avatar actions on the person page (App\Avatars\Avatars): upload, remove (moderation),
+ * redistribute; admins also take over a picture from Emby. A stored picture is distributed right
+ * away. Each action checks the ability again on the server and is audited.
  */
 class AvatarActions
 {
@@ -31,7 +30,6 @@ class AvatarActions
         return ActionGroup::make([
             self::upload(),
             self::redistribute(),
-            self::confirmConsent(),
             self::importFromEmby(),
             self::remove(),
         ])
@@ -48,7 +46,7 @@ class AvatarActions
             ->icon('heroicon-o-arrow-up-tray')
             ->authorize(fn (User $record): bool => Permissions::canManageAvatar(Permissions::actor(), $record))
             ->modalHeading(__('Upload avatar'))
-            ->modalDescription(__('Only with the consent of the person. The picture is cropped to a square, re-encoded (without metadata) and sent to the login provider and the person\'s Emby users.'))
+            ->modalDescription(__('The picture is cropped to a square, re-encoded (without metadata) and sent to the login provider and the person\'s Emby users.'))
             ->modalSubmitActionLabel(__('Save avatar'))
             ->schema([
                 FileUpload::make('avatar')
@@ -59,11 +57,6 @@ class AvatarActions
                     ->imageEditor()
                     ->imageEditorAspectRatioOptions(['1:1'])
                     ->storeFiles(false)
-                    ->required(),
-                Checkbox::make('consent')
-                    ->label(__('The person agrees that this picture is shown in their services.'))
-                    ->helperText(__('Only with the consent of the person.'))
-                    ->accepted()
                     ->required(),
             ])
             ->action(function (User $record, array $data, Action $action): void {
@@ -82,7 +75,7 @@ class AvatarActions
                 }
 
                 try {
-                    app(Avatars::class)->store($record, (string) $file->get(), AvatarSource::Staff, consent: (bool) ($data['consent'] ?? false));
+                    app(Avatars::class)->store($record, (string) $file->get(), AvatarSource::Staff);
                 } catch (InvalidAvatar $invalid) {
                     Notification::make()->danger()->title(__('The picture was not saved'))->body($invalid->getMessage())->send();
                     $action->halt();
@@ -135,25 +128,6 @@ class AvatarActions
             });
     }
 
-    public static function confirmConsent(): Action
-    {
-        return Action::make('confirmAvatarConsent')
-            ->label(__('Confirm consent'))
-            ->icon('heroicon-o-check-badge')
-            ->authorize(fn (): bool => Permissions::isAdmin())
-            ->visible(fn (User $record): bool => $record->hasAvatar() && $record->avatar_consent_at === null)
-            ->requiresConfirmation()
-            ->modalHeading(__('Confirm the consent?'))
-            ->modalDescription(__('The person agreed that the picture taken over from Emby is shown in their services. It is then sent to the login provider and the other Emby users.'))
-            ->action(function (User $record): void {
-                Permissions::authorize(Permissions::ADMINISTER);
-
-                app(Avatars::class)->confirmConsent($record);
-
-                Notification::make()->success()->title(__('Consent confirmed'))->body(self::distributionNote($record))->send();
-            });
-    }
-
     public static function importFromEmby(): Action
     {
         return Action::make('importEmbyAvatar')
@@ -163,7 +137,7 @@ class AvatarActions
             ->visible(fn (User $record): bool => ! $record->hasAvatar() && self::embyAccounts($record) !== [])
             ->requiresConfirmation()
             ->modalHeading(__('Take over avatar from Emby?'))
-            ->modalDescription(__('The picture of the person\'s Emby user becomes the avatar. It is marked «taken over, consent open» and only distributed once you confirm the consent.'))
+            ->modalDescription(__('The picture of the person\'s Emby user becomes the avatar and is sent to the login provider and the person\'s other Emby users.'))
             ->action(function (User $record): void {
                 Permissions::authorize(Permissions::ADMINISTER);
 

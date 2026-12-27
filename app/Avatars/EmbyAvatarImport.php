@@ -12,8 +12,8 @@ use Illuminate\Support\Collection;
 /**
  * Takes over the picture an Emby user already has as the avatar of its person (admins only:
  * «Take over avatar from Emby», avatars:import-emby). Only persons without an avatar; the picture
- * goes through the same checks and re-encoding as an upload and is stored WITHOUT consent, so it
- * is not distributed until an admin confirms the consent. Emby is only read.
+ * goes through the same checks and re-encoding as an upload and is distributed right away like
+ * one (login provider and the person's other Emby users). Emby is only read for the takeover.
  */
 class EmbyAvatarImport
 {
@@ -69,7 +69,7 @@ class EmbyAvatarImport
             if ($dryRun) {
                 AvatarImage::normalize($bytes);
 
-                return ['outcome' => self::IMPORTED, 'message' => (string) __('Would be taken over (consent open).')];
+                return ['outcome' => self::IMPORTED, 'message' => (string) __('Would be taken over and distributed.')];
             }
 
             $this->avatars->storeImported($person, $bytes, $account);
@@ -77,6 +77,6 @@ class EmbyAvatarImport
             return ['outcome' => self::INVALID, 'message' => $invalid->getMessage()];
         }
 
-        return ['outcome' => self::IMPORTED, 'message' => (string) __('Taken over; it is distributed once an admin confirms the consent.')];
+        return ['outcome' => self::IMPORTED, 'message' => (string) __('Taken over and queued for distribution.')];
     }
 }
