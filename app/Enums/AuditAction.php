@@ -46,6 +46,7 @@ enum AuditAction: string implements HasColor, HasLabel
     case AvatarSet = 'avatar.set';
     case AvatarRemoved = 'avatar.removed';
     case AvatarImported = 'avatar.imported';
+    // No longer written (avatars need no consent step); kept so older entries still render.
     case AvatarConsentConfirmed = 'avatar.consent_confirmed';
     case AvatarSynced = 'avatar.synced';
 

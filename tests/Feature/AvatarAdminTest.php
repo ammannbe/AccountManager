@@ -75,12 +75,12 @@ class AvatarAdminTest extends TestCase
     /**
      * @return array<string, mixed>
      */
-    private function uploadData(?string $bytes = null, bool $consent = true): array
+    private function uploadData(?string $bytes = null): array
     {
-        return ['avatar' => UploadedFile::fake()->createWithContent('bild.png', $bytes ?? $this->pngBytes()), 'consent' => $consent];
+        return ['avatar' => UploadedFile::fake()->createWithContent('bild.png', $bytes ?? $this->pngBytes())];
     }
 
-    public function test_an_admin_uploads_with_the_consent_of_the_person(): void
+    public function test_an_admin_upload_is_distributed_right_away(): void
     {
         $this->actingAs($this->admin);
 
@@ -97,14 +97,14 @@ class AvatarAdminTest extends TestCase
 
         $audit = AuditLog::query()->where('action', AuditAction::AvatarSet)->sole();
         $this->assertSame($this->admin->id, $audit->actor_id);
-        $this->assertSame(['source' => 'staff', 'consent' => true], $audit->context);
+        $this->assertSame(['source' => 'staff'], $audit->context);
     }
 
-    public function test_the_consent_and_a_real_picture_are_required(): void
+    public function test_a_real_picture_is_required(): void
     {
         $this->actingAs($this->admin);
 
-        $this->page($this->person)->callAction('uploadAvatar', $this->uploadData(consent: false))->assertHasActionErrors(['consent']);
+        $this->page($this->person)->callAction('uploadAvatar', [])->assertHasActionErrors(['avatar']);
         $this->page($this->person)->callAction('uploadAvatar', $this->uploadData('<svg xmlns="http://www.w3.org/2000/svg"/>'));
         $this->page($this->person)->callAction('uploadAvatar', $this->uploadData($this->pngHeaderClaiming(30000, 30000)));
 
@@ -121,7 +121,6 @@ class AvatarAdminTest extends TestCase
 
         $this->page($this->person)
             ->assertActionVisible('redistributeAvatar')
-            ->assertActionHidden('confirmAvatarConsent')
             ->assertActionHidden('importEmbyAvatar')
             ->callAction('redistributeAvatar')
             ->assertNotified('Avatar queued for 1 target(s)');
@@ -138,7 +137,7 @@ class AvatarAdminTest extends TestCase
 
     public function test_level_2_never_touches_admins_itself_or_higher_levels_also_with_crafted_calls(): void
     {
-        app(Avatars::class)->store($this->admin, $this->pngBytes(), AvatarSource::Person, consent: true);
+        app(Avatars::class)->store($this->admin, $this->pngBytes(), AvatarSource::Person);
         $path = (string) $this->admin->refresh()->avatar_path;
         $this->actingAs($this->level2);
 
@@ -166,7 +165,7 @@ class AvatarAdminTest extends TestCase
         $this->get(EditUser::getUrl(['record' => $this->person]))->assertForbidden();
     }
 
-    public function test_only_admins_take_over_from_emby_and_confirm_the_consent(): void
+    public function test_only_admins_take_over_from_emby_and_it_is_distributed_right_away(): void
     {
         $emby = Service::factory()->create([
             'key' => 'emby',
@@ -188,23 +187,7 @@ class AvatarAdminTest extends TestCase
 
         $this->person->refresh();
         $this->assertSame(AvatarSource::Emby, $this->person->avatar_source);
-        $this->assertNull($this->person->avatar_consent_at);
-        $this->assertSame(0, AvatarSync::query()->count());
-
-        $this->page($this->person)
-            ->assertSee('consent open (not distributed)')
-            ->assertActionHidden('redistributeAvatar')
-            ->assertActionVisible('confirmAvatarConsent');
-
-        $this->actingAs($this->level2);
-        $this->page($this->person)->assertActionHidden('confirmAvatarConsent');
-        $this->page($this->person)->call('mountAction', 'confirmAvatarConsent')->call('callMountedAction');
-        $this->assertNull($this->person->refresh()->avatar_consent_at);
-
-        $this->actingAs($this->admin);
-        $this->page($this->person)->callAction('confirmAvatarConsent')->assertNotified('Consent confirmed');
-
-        $this->assertNotNull($this->person->refresh()->avatar_consent_at);
+        $this->assertNotNull($this->person->avatar_consent_at);
         $this->assertSame(['set sub-person'], $this->provider->pictureCalls);
         // The other Emby user (here the same one it came from) gets it as well.
         $this->assertSame(2, AvatarSync::query()->count());
@@ -212,7 +195,7 @@ class AvatarAdminTest extends TestCase
 
     public function test_the_list_and_the_person_page_show_the_avatar_or_the_initials(): void
     {
-        app(Avatars::class)->store($this->person, $this->pngBytes(), AvatarSource::Person, consent: true);
+        app(Avatars::class)->store($this->person, $this->pngBytes(), AvatarSource::Person);
         $url = (string) app(Avatars::class)->url($this->person->refresh());
         $this->actingAs($this->admin);
 
@@ -220,7 +203,11 @@ class AvatarAdminTest extends TestCase
             ->assertSee($url, false)
             ->assertSee('data:image/svg+xml;base64,', false);
 
-        $this->page($this->person)->assertSee($url, false)->assertSee('Avatar: Uploaded by the person');
+        $this->page($this->person)
+            ->assertSee($url, false)
+            ->assertSee('Avatar: Uploaded by the person')
+            ->assertDontSee('consent')
+            ->assertActionVisible('redistributeAvatar');
         $this->get($url)->assertOk();
     }
 }

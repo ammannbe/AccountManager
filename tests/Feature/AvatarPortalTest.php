@@ -20,7 +20,7 @@ use Tests\Fakes\FakeIdentityProvider;
 use Tests\TestCase;
 
 /**
- * The own avatar in the portal: content checks, re-encoding, consent, private storage and removal.
+ * The own avatar in the portal: content checks, re-encoding, distribution, private storage and removal.
  */
 class AvatarPortalTest extends TestCase
 {
@@ -44,20 +44,20 @@ class AvatarPortalTest extends TestCase
     /**
      * @return TestResponse<Response>
      */
-    private function upload(string $bytes, string $name = 'bild.png', bool $consent = true): TestResponse
+    private function upload(string $bytes, string $name = 'bild.png'): TestResponse
     {
-        return $this->actingAs($this->anna)->from(route('profile'))->put(route('profile.avatar'), array_filter([
+        return $this->actingAs($this->anna)->from(route('profile'))->put(route('profile.avatar'), [
             'avatar' => UploadedFile::fake()->createWithContent($name, $bytes),
-            'consent' => $consent ? '1' : null,
-        ]));
+        ]);
     }
 
-    public function test_the_profile_shows_the_upload_with_the_consent_checkbox(): void
+    public function test_the_profile_shows_the_upload_without_a_consent_checkbox(): void
     {
         $this->actingAs($this->anna)->get(route('profile'))
             ->assertOk()
             ->assertSee('Profile picture')
-            ->assertSee('I agree that this picture is shown in my services.')
+            ->assertSee('Upload picture')
+            ->assertDontSee('name="consent"', false)
             ->assertSee('AM');
     }
 
@@ -77,7 +77,7 @@ class AvatarPortalTest extends TestCase
         $this->assertSame([512, 512, 'image/jpeg'], [$info[0] ?? null, $info[1] ?? null, $info['mime'] ?? null]);
         $this->assertSame([], Storage::disk('public')->allFiles());
 
-        // Distributed with consent: the identity provider got the same JPEG.
+        // Distributed right away: the identity provider got the same JPEG.
         $this->assertSame($stored, $this->provider->pictures['sub-anna'] ?? null);
     }
 
@@ -128,9 +128,9 @@ class AvatarPortalTest extends TestCase
         AvatarImage::normalize(str_repeat('x', 2048));
     }
 
-    public function test_the_consent_is_required(): void
+    public function test_a_picture_is_required(): void
     {
-        $this->upload($this->pngBytes(), consent: false)->assertSessionHasErrors('consent');
+        $this->actingAs($this->anna)->from(route('profile'))->put(route('profile.avatar'), [])->assertSessionHasErrors('avatar');
 
         $this->assertNull($this->anna->refresh()->avatar_path);
         $this->assertSame([], $this->provider->pictureCalls);
@@ -213,7 +213,7 @@ class AvatarPortalTest extends TestCase
 
         // A crafted user id in the request changes nothing: the route only knows the logged in person.
         $this->actingAs($other)->delete(route('profile.avatar.destroy'), ['user' => $this->anna->id, 'user_id' => $this->anna->id]);
-        $this->actingAs($other)->put(route('profile.avatar'), ['avatar' => UploadedFile::fake()->createWithContent('x.png', $this->pngBytes()), 'consent' => '1', 'user_id' => $this->anna->id]);
+        $this->actingAs($other)->put(route('profile.avatar'), ['avatar' => UploadedFile::fake()->createWithContent('x.png', $this->pngBytes()), 'user_id' => $this->anna->id]);
 
         $this->assertNotNull($this->anna->refresh()->avatar_path);
         $this->assertSame(AvatarSource::Person, $this->anna->avatar_source);
@@ -229,7 +229,7 @@ class AvatarPortalTest extends TestCase
         $entries = AuditLog::query()->where('subject_id', $this->anna->id)->whereIn('action', [AuditAction::AvatarSet, AuditAction::AvatarRemoved, AuditAction::AvatarSynced])->orderBy('id')->get();
 
         $this->assertSame(['avatar.set', 'avatar.synced', 'avatar.removed', 'avatar.synced'], $entries->map(fn (AuditLog $log): string => $log->action->value)->all());
-        $this->assertSame(['source' => 'self', 'consent' => true], $entries->first()?->context);
+        $this->assertSame(['source' => 'self'], $entries->first()?->context);
 
         $json = (string) json_encode($entries->pluck('context')->all());
         $this->assertStringNotContainsString(pathinfo($path, PATHINFO_FILENAME), $json);

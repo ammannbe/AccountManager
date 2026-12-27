@@ -217,9 +217,9 @@ Ziel: Ein Haushalt (z. B. «Familie Muster») teilt app-übergreifend Inhalte, z
 
 ### 5.8 Avatare
 
-- **Ein Bild pro Person im Konto:** die Person lädt es im Portal hoch (Häkchen «Ich bin einverstanden, dass dieses Bild in meinen Diensten angezeigt wird»), Admins und Moderatoren ab Stufe 2 im Admin-Bereich für Personen, die sie verwalten (nur mit Einwilligung der Person); beide können es entfernen (Moderation). Gespeichert wird nur eine neu codierte quadratische JPEG-Kopie (512 px, ohne Metadaten) auf dem privaten Speicher, ausgeliefert nur mit Login an die Person und das Team.
-- **Verteilung mit Einwilligung:** an Pocket ID als Profilbild (die OIDC-Apps erhalten es als `picture`-Claim und entscheiden selbst, ob sie es zeigen) und an alle Emby-User der Person, über die Queue mit Protokoll (`avatar_syncs`) und Wiederholungen; ein Fehler beim Bild lässt die Einrichtung eines Emby-Kontos nie scheitern. Vaultwarden hat keine Profilbilder; die eigenen Apps könnten den `picture`-Claim später übernehmen.
-- **Bestehende Emby-Bilder** kann ein Admin übernehmen; sie bleiben «Einwilligung offen» und werden erst verteilt, wenn ein Admin die Einwilligung bestätigt. Anleitung: [`docs/avatars.md`](avatars.md).
+- **Ein Bild pro Person im Konto:** die Person lädt es im Portal hoch, Admins und Moderatoren ab Stufe 2 im Admin-Bereich für Personen, die sie verwalten; mit dem Hochladen ist die Verteilung bestätigt (kein eigener Einwilligungsschritt); beide können es entfernen (Moderation). Gespeichert wird nur eine neu codierte quadratische JPEG-Kopie (512 px, ohne Metadaten) auf dem privaten Speicher, ausgeliefert nur mit Login an die Person und das Team.
+- **Verteilung sofort:** an Pocket ID als Profilbild (die OIDC-Apps erhalten es als `picture`-Claim und entscheiden selbst, ob sie es zeigen) und an alle Emby-User der Person, über die Queue mit Protokoll (`avatar_syncs`) und Wiederholungen; ein Fehler beim Bild lässt die Einrichtung eines Emby-Kontos nie scheitern. Vaultwarden hat keine Profilbilder; die eigenen Apps könnten den `picture`-Claim später übernehmen.
+- **Bestehende Emby-Bilder** kann ein Admin übernehmen; sie werden wie ein Upload sofort verteilt. Anleitung: [`docs/avatars.md`](avatars.md).
 
 ## 6. Änderungen in den Apps
 
@@ -426,9 +426,10 @@ In den Phasen 2–3 gibt es noch kein Konto und in Pocket ID keine Selbstregistr
 
 ### Entschieden (2026-12-28, Avatare)
 
-- **Konto als Quelle:** das Bild entsteht im Konto und geht an Pocket ID und Emby, nie umgekehrt automatisch; Übernahmen aus Emby nur ausdrücklich durch einen Admin und erst nach bestätigter Einwilligung verteilt.
+- **Konto als Quelle:** das Bild entsteht im Konto und geht an Pocket ID und Emby, nie umgekehrt automatisch; Übernahmen aus Emby nur ausdrücklich durch einen Admin, danach sofort verteilt.
 - **Neu codieren statt speichern:** keine Originaldatei, keine Metadaten (GPS), Typ aus dem Inhalt, Pixel-Obergrenze vor dem Dekodieren.
-- **Öffentlich nur bei Pocket ID:** das Konto liefert das Bild nie öffentlich aus; Pocket ID stellt es unter einer öffentlichen URL mit der User-ID bereit (für den `picture`-Claim), das ist mit der Einwilligung abgedeckt.
+- **Öffentlich nur bei Pocket ID:** das Konto liefert das Bild nie öffentlich aus; Pocket ID stellt es unter einer öffentlichen URL mit der User-ID bereit (für den `picture`-Claim), das ist mit dem Hochladen abgedeckt.
+- **Ohne Einwilligungsschritt:** das Hochladen (selbst oder durch das Team) bestätigt die Verteilung an alle Dienste; Häkchen und «Einwilligung bestätigen» entfallen, `avatar_consent_at` hält nur noch fest, wann das Bild freigegeben wurde.
 
 ### Entschieden (2026-11-14)
 

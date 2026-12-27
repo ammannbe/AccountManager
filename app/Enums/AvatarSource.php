@@ -9,11 +9,11 @@ use Filament\Support\Contracts\HasLabel;
  */
 enum AvatarSource: string implements HasLabel
 {
-    // The person in the portal, with the consent checkbox.
+    // The person in the portal.
     case Person = 'self';
-    // An admin or moderator in the panel, with the person's consent.
+    // An admin or moderator in the panel.
     case Staff = 'staff';
-    // Taken over from the person's Emby user; the consent is open until an admin confirms it.
+    // Taken over from the person's Emby user by an admin.
     case Emby = 'emby';
 
     public function getLabel(): string

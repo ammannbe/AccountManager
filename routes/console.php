@@ -405,7 +405,7 @@ Artisan::command('avatars:sync {--user= : Only this person (id)} {--dry-run : On
         $query->whereKey((int) $this->option('user'));
     } else {
         // Persons with a picture to send, and persons whose removal may not have gone through.
-        $query->where(fn ($persons) => $persons->whereNotNull('avatar_consent_at')->orWhereHas('avatarSyncs'));
+        $query->where(fn ($persons) => $persons->whereNotNull('avatar_path')->orWhereHas('avatarSyncs'));
     }
 
     $queued = 0;
@@ -451,10 +451,10 @@ Artisan::command('avatars:import-emby {service : Key of the Emby service} {--dry
     }
 
     $summary = collect($counts)->map(fn (int $count, string $outcome): string => "{$outcome} {$count}")->implode(', ');
-    $this->info(($dryRun ? 'Dry run: ' : '').($summary !== '' ? $summary : 'nothing to take over').'. Taken over pictures wait for an admin to confirm the consent.');
+    $this->info(($dryRun ? 'Dry run: ' : '').($summary !== '' ? $summary : 'nothing to take over').'.'.($dryRun ? '' : ' Taken over pictures are queued for distribution.'));
 
     return 0;
-})->purpose('Take over the pictures of Emby users as avatars of persons without one (consent open, not distributed)');
+})->purpose('Take over the pictures of Emby users as avatars of persons without one and distribute them');
 
 Schedule::command('announcements:publish')->everyMinute()->withoutOverlapping();
 Schedule::command('entitlements:refresh')->everyFifteenMinutes();

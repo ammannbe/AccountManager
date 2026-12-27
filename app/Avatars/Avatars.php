@@ -15,7 +15,6 @@ use App\Models\AvatarSync;
 use App\Models\ServiceAccount;
 use App\Models\User;
 use Illuminate\Contracts\Filesystem\Filesystem;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -23,8 +22,8 @@ use Throwable;
 
 /**
  * The avatar of a person: one re-encoded square JPEG on the private disk (users.avatar_path with a
- * random name), set by the person (portal, consent checkbox), by staff (panel, with the person's
- * consent) or taken over from Emby (consent open). Pictures with consent are distributed to the
+ * random name), set by the person (portal), by staff (panel) or taken over from Emby. Every stored
+ * picture is distributed right away (uploading it releases it; avatar_consent_at records when) to the
  * identity provider (Pocket ID profile picture → `picture` claim for the OIDC apps) and to the
  * person's Emby users through queued SyncAvatar jobs logged in avatar_syncs; removing the avatar
  * removes it there too. Audit entries name the source and the targets, never the picture or a file name.
@@ -42,26 +41,23 @@ class Avatars
     public function __construct(private readonly Audit $audit) {}
 
     /**
-     * Validates and re-encodes the picture and stores it as the avatar; with consent it is distributed.
+     * Validates and re-encodes the picture, stores it as the avatar and distributes it.
      *
      * @throws InvalidAvatar
      */
-    public function store(User $person, string $bytes, AvatarSource $source, bool $consent): void
+    public function store(User $person, string $bytes, AvatarSource $source): void
     {
         $jpeg = AvatarImage::normalize($bytes);
 
-        $this->put($person, $jpeg, $source, $consent ? now() : null);
+        $this->put($person, $jpeg, $source);
 
-        $this->audit->record(AuditAction::AvatarSet, $person, ['source' => $source->value, 'consent' => $consent]);
+        $this->audit->record(AuditAction::AvatarSet, $person, ['source' => $source->value]);
 
-        if ($consent) {
-            $this->distribute($person);
-        }
+        $this->distribute($person);
     }
 
     /**
-     * A picture taken over from a service: stored without consent and not distributed until an
-     * admin confirms the consent (confirmConsent()).
+     * A picture taken over from a service: stored and distributed like an upload.
      *
      * @throws InvalidAvatar
      */
@@ -69,19 +65,9 @@ class Avatars
     {
         $jpeg = AvatarImage::normalize($bytes);
 
-        $this->put($person, $jpeg, AvatarSource::Emby, null);
+        $this->put($person, $jpeg, AvatarSource::Emby);
 
         $this->audit->record(AuditAction::AvatarImported, $person, ['service_id' => $from->service_id, 'service_account_id' => $from->id]);
-    }
-
-    public function confirmConsent(User $person): void
-    {
-        if (! $person->hasAvatar() || $person->avatar_consent_at !== null) {
-            return;
-        }
-
-        $person->forceFill(['avatar_consent_at' => now()])->save();
-        $this->audit->record(AuditAction::AvatarConsentConfirmed, $person, ['source' => $person->avatar_source?->value]);
 
         $this->distribute($person);
     }
@@ -96,7 +82,6 @@ class Avatars
         }
 
         $path = (string) $person->avatar_path;
-        $distributed = $person->avatar_consent_at !== null;
         $source = $person->avatar_source?->value;
 
         $person->forceFill(['avatar_path' => null, 'avatar_updated_at' => null, 'avatar_consent_at' => null, 'avatar_source' => null])->save();
@@ -104,10 +89,8 @@ class Avatars
 
         $this->audit->record(AuditAction::AvatarRemoved, $person, ['source' => $source]);
 
-        if ($distributed) {
-            foreach ($this->targets($person) as $target) {
-                $this->dispatch($person, $target['target'], $target['account'], self::REMOVE);
-            }
+        foreach ($this->targets($person) as $target) {
+            $this->dispatch($person, $target['target'], $target['account'], self::REMOVE);
         }
     }
 
@@ -122,7 +105,7 @@ class Avatars
     }
 
     /**
-     * Sends the current avatar to every target (upload, consent, «Redistribute avatars»).
+     * Sends the current avatar to every target (upload, takeover, «Redistribute avatars»).
      *
      * @return int Number of queued syncs
      */
@@ -285,7 +268,7 @@ class Avatars
     }
 
     /**
-     * One line for the person page: source, open consent and the latest result per target.
+     * One line for the person page: source and the latest result per target.
      */
     public function summary(User $person): ?string
     {
@@ -293,10 +276,6 @@ class Avatars
 
         if ($person->hasAvatar()) {
             $parts[] = (string) __('Avatar: :source', ['source' => $person->avatar_source?->getLabel() ?? '–']);
-
-            if ($person->avatar_consent_at === null) {
-                $parts[] = (string) __('consent open (not distributed)');
-            }
         }
 
         foreach ($this->targets($person) as $target) {
@@ -315,9 +294,13 @@ class Avatars
         return $parts === [] ? null : implode(' · ', $parts);
     }
 
+    /**
+     * Every avatar is distributed (avatar_consent_at only records when it was released; older rows
+     * without it are released as well).
+     */
     public function distributable(User $person): bool
     {
-        return $person->hasAvatar() && $person->avatar_consent_at !== null;
+        return $person->hasAvatar();
     }
 
     /**
@@ -370,7 +353,7 @@ class Avatars
         return Storage::disk((string) config('avatars.disk', 'local'));
     }
 
-    private function put(User $person, string $jpeg, AvatarSource $source, ?Carbon $consentAt): void
+    private function put(User $person, string $jpeg, AvatarSource $source): void
     {
         $old = $person->avatar_path;
         $path = trim((string) config('avatars.directory', 'avatars'), '/').'/'.Str::lower((string) Str::ulid()).'.jpg';
@@ -382,7 +365,7 @@ class Avatars
         $person->forceFill([
             'avatar_path' => $path,
             'avatar_updated_at' => now(),
-            'avatar_consent_at' => $consentAt,
+            'avatar_consent_at' => now(),
             'avatar_source' => $source,
         ])->save();
 
@@ -428,7 +411,7 @@ class Avatars
     {
         if ($sync->action === self::SET) {
             if (! $this->distributable($person)) {
-                return ConnectorResult::skipped('The person has no avatar with consent anymore.');
+                return ConnectorResult::skipped('The person has no avatar anymore.');
             }
 
             if ($sync->avatar_version !== $this->version($person)) {
