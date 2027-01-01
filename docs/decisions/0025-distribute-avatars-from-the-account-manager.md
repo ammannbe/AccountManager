@@ -1,6 +1,6 @@
 # 0025 – Distribute re-encoded avatars from the AccountManager, without a consent step
 
-- Status: accepted
+- Status: accepted (narrowed by 0026: transparent PNG/WebP avatars are stored as PNG)
 - Date: 2026-12-27
 - Source: `docs/KONZEPT.md` §5.8 "Avatare", §11 "Entschieden (2026-12-28, Avatare)"; PR #17 (`9ccdc8d`, commits `21636c7`, `df6eaec`, `3ecf345`), PR #18 (`5646d85`, commit `8eab9fe` "Distribute avatars without a consent step"); `docs/avatars.md`. Reconstructed on 2026-12-31 from git history and project docs.
 

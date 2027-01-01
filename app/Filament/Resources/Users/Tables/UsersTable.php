@@ -33,7 +33,8 @@ class UsersTable
                     ->defaultImageUrl(fn (User $record): string => Avatars::placeholder($record))
                     ->circular()
                     ->imageSize(32)
-                    ->extraImgAttributes(['alt' => '', 'loading' => 'lazy']),
+                    // Neutral circle behind transparent avatars (same colour as the placeholder).
+                    ->extraImgAttributes(['alt' => '', 'loading' => 'lazy', 'style' => 'background-color:#e7e5e4']),
                 TextColumn::make('name')
                     ->label(__('Name'))
                     ->searchable(['name', 'first_name', 'last_name'])

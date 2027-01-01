@@ -2,6 +2,7 @@
 
 namespace App\Identity;
 
+use App\Avatars\AvatarImage;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\RequestException;
@@ -148,17 +149,17 @@ class PocketIdProvider implements IdentityProvider
     }
 
     /**
-     * PUT /users/{id}/profile-picture (v2 /api/…, v3 /api/admin/…), multipart field `file` (PNG or JPEG;
+     * PUT /users/{id}/profile-picture (v2 /api/…, v3 /api/admin/…), multipart field `file` (the stored JPEG or transparent PNG, sent with its own type;
      * Pocket ID scales it to its own square PNG). Needs the API key scope users:write. Pocket ID rate
      * limits this route, so bulk syncs go through the queue one by one.
      */
-    public function setProfilePicture(string $userId, string $jpeg): void
+    public function setProfilePicture(string $userId, string $image): void
     {
         $path = $this->path('/users/'.$this->userIdForPath($userId).'/profile-picture');
 
         try {
             // Without asJson(): its Content-Type header would replace the multipart boundary.
-            $this->baseClient()->attach('file', $jpeg, 'avatar.jpg', ['Content-Type' => 'image/jpeg'])->put($path)->throw();
+            $this->baseClient()->attach('file', $image, 'avatar.'.AvatarImage::extension($image), ['Content-Type' => AvatarImage::mimeType($image)])->put($path)->throw();
         } catch (RequestException|ConnectionException $exception) {
             // Never the body: it is the picture.
             $status = $exception instanceof RequestException ? 'HTTP '.$exception->response->status() : 'connection failed';

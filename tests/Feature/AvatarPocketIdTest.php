@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Avatars\AvatarImage;
 use App\Identity\IdentityProviderException;
 use App\Identity\PocketIdProvider;
 use Illuminate\Http\Client\Request;
@@ -56,5 +57,27 @@ class AvatarPocketIdTest extends TestCase
 
         $this->expectException(IdentityProviderException::class);
         $provider->setProfilePicture('../users', 'x');
+    }
+
+    public function test_pocket_id_gets_a_png_as_png_and_a_jpeg_as_jpeg(): void
+    {
+        Http::fake(['login.example.com/*' => Http::response('', 204)]);
+        $provider = new PocketIdProvider('https://login.example.com', 'api-key', apiVersion: 'v3');
+        $png = AvatarImage::normalize($this->transparentImageBytes());
+        $jpeg = AvatarImage::normalize($this->jpegBytes());
+
+        $provider->setProfilePicture('u1', $png);
+        $provider->setProfilePicture('u1', $jpeg);
+
+        $part = fn (Request $request): array => (array) collect($request->data())->firstWhere('name', 'file');
+
+        Http::assertSentInOrder([
+            fn (Request $request): bool => $part($request)['contents'] === $png
+                && $part($request)['filename'] === 'avatar.png'
+                && ($part($request)['headers']['Content-Type'] ?? null) === 'image/png',
+            fn (Request $request): bool => $part($request)['contents'] === $jpeg
+                && $part($request)['filename'] === 'avatar.jpg'
+                && ($part($request)['headers']['Content-Type'] ?? null) === 'image/jpeg',
+        ]);
     }
 }

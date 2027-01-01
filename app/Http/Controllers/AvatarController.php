@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Auth\Permissions;
+use App\Avatars\AvatarImage;
 use App\Avatars\Avatars;
 use App\Avatars\InvalidAvatar;
 use App\Enums\AvatarSource;
@@ -28,24 +29,25 @@ class AvatarController extends Controller
         // Same answer for «not allowed» and «no picture».
         abort_unless($viewer->is($user) || Gate::forUser($viewer)->allows(Permissions::VIEW_PERSONS), 404);
 
-        $jpeg = $avatars->contents($user);
-        abort_if($jpeg === null, 404);
+        $image = $avatars->contents($user);
+        abort_if($image === null, 404);
 
         $etag = '"'.$avatars->version($user).'"';
         $current = $request->query('v') === $avatars->version($user);
         $headers = [
-            'Content-Type' => 'image/jpeg',
+            // JPEG or PNG (transparent uploads), told by the stored bytes, not by the file name.
+            'Content-Type' => AvatarImage::mimeType($image),
             'Cache-Control' => $current ? 'private, max-age=31536000, immutable' : 'private, no-cache',
             'ETag' => $etag,
             'X-Content-Type-Options' => 'nosniff',
-            'Content-Disposition' => 'inline; filename="avatar.jpg"',
+            'Content-Disposition' => 'inline; filename="avatar.'.AvatarImage::extension($image).'"',
         ];
 
         if ($request->headers->get('If-None-Match') === $etag) {
             return response('', 304, $headers);
         }
 
-        return response($jpeg, 200, $headers);
+        return response($image, 200, $headers);
     }
 
     public function update(Request $request, Avatars $avatars): RedirectResponse

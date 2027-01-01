@@ -217,7 +217,7 @@ Ziel: Ein Haushalt (z. B. «Familie Muster») teilt app-übergreifend Inhalte, z
 
 ### 5.8 Avatare
 
-- **Ein Bild pro Person im Konto:** die Person lädt es im Portal hoch, Admins und Moderatoren ab Stufe 2 im Admin-Bereich für Personen, die sie verwalten; mit dem Hochladen ist die Verteilung bestätigt (kein eigener Einwilligungsschritt); beide können es entfernen (Moderation). Gespeichert wird nur eine neu codierte quadratische JPEG-Kopie (512 px, ohne Metadaten) auf dem privaten Speicher, ausgeliefert nur mit Login an die Person und das Team.
+- **Ein Bild pro Person im Konto:** die Person lädt es im Portal hoch, Admins und Moderatoren ab Stufe 2 im Admin-Bereich für Personen, die sie verwalten; mit dem Hochladen ist die Verteilung bestätigt (kein eigener Einwilligungsschritt); beide können es entfernen (Moderation). Gespeichert wird nur eine neu codierte quadratische Kopie (512 px, ohne Metadaten; JPEG, bei transparenten PNG/WebP ein PNG mit Transparenz) auf dem privaten Speicher, ausgeliefert nur mit Login an die Person und das Team.
 - **Verteilung sofort:** an Pocket ID als Profilbild (die OIDC-Apps erhalten es als `picture`-Claim und entscheiden selbst, ob sie es zeigen) und an alle Emby-User der Person, über die Queue mit Protokoll (`avatar_syncs`) und Wiederholungen; ein Fehler beim Bild lässt die Einrichtung eines Emby-Kontos nie scheitern. Vaultwarden hat keine Profilbilder; die eigenen Apps könnten den `picture`-Claim später übernehmen.
 - **Bestehende Emby-Bilder** kann ein Admin übernehmen; sie werden wie ein Upload sofort verteilt. Anleitung: [`docs/avatars.md`](avatars.md).
 
