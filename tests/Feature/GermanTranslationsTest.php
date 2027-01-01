@@ -20,7 +20,7 @@ class GermanTranslationsTest extends TestCase
      */
     private const SAME_IN_GERMAN = [
         'Admin', 'Audio: :language', 'Downloads', 'Remuxing', 'Name', 'Passkeys', 'PDF', 'Plan', 'Position', 'Secret', 'Status',
-        'Total', 'URL', 'User', 'Version', 'Webhook', 'Webhooks', 'Banner', 'Information', 'Link (URL)', 'Text', 'Person',
+        'Total', 'URL', 'Version', 'Webhook', 'Webhooks', 'Banner', 'Information', 'Link (URL)', 'Text', 'Person',
         'Moderator: :level', 'Moderator', 'System', 'Details', 'Avatar: :source', 'Avatar',
     ];
 
@@ -95,11 +95,12 @@ class GermanTranslationsTest extends TestCase
         }
     }
 
-    public function test_german_texts_use_swiss_quotes(): void
+    public function test_german_texts_use_swiss_quotes_and_the_agreed_terms(): void
     {
         foreach ($this->german() as $english => $german) {
             $this->assertStringNotContainsString('"', $german, "Use «…» instead of \"…\": {$english}");
             $this->assertStringNotContainsString('ß', $german, "Swiss spelling: {$english}");
+            $this->assertDoesNotMatchRegularExpression('/\bUser|-User|Usern\b/', $german, "Use \"Benutzer\": {$english}");
         }
     }
 
