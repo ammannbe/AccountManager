@@ -53,3 +53,4 @@ See `0000-template.md`.
 | 0024 | [Vaultwarden: access by group, account by address, never delete a vault automatically](0024-never-delete-vaultwarden-vaults-automatically.md) | accepted | 2026-12-26 |
 | 0025 | [Distribute re-encoded avatars from the AccountManager, without a consent step](0025-distribute-avatars-from-the-account-manager.md) | accepted (narrowed by 0026) | 2026-12-27 |
 | 0026 | [Keep the transparency of PNG/WebP avatars](0026-keep-the-transparency-of-png-webp-avatars.md) | accepted | 2027-01-01 |
+| 0027 | [No background behind transparent avatars](0027-no-background-behind-transparent-avatars.md) | accepted | 2027-01-01 |

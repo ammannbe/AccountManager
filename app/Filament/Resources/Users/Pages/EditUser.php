@@ -48,7 +48,7 @@ class EditUser extends EditRecord
         $src = app(Avatars::class)->url($record) ?? Avatars::placeholder($record);
 
         // Inline styles: the panel theme does not ship the portal's utility classes.
-        return new HtmlString('<span style="display:inline-flex;align-items:center;gap:0.75rem"><img src="'.e($src).'" alt="" data-avatar style="display:inline-block;width:2.75rem;height:2.75rem;border-radius:9999px;object-fit:cover;flex-shrink:0;background-color:#e7e5e4">'.$heading.'</span>');
+        return new HtmlString('<span style="display:inline-flex;align-items:center;gap:0.75rem"><img src="'.e($src).'" alt="" data-avatar style="display:inline-block;width:2.75rem;height:2.75rem;border-radius:9999px;object-fit:cover;flex-shrink:0">'.$heading.'</span>');
     }
 
     /**
