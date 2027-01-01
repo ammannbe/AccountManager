@@ -224,7 +224,7 @@ trait FakesEmby
     {
         $bytes = base64_decode($request->body(), true);
 
-        if ($bytes === false || $request->header('Content-Type') !== ['image/jpeg']) {
+        if ($bytes === false || ! in_array($request->header('Content-Type'), [['image/jpeg'], ['image/png']], true)) {
             return Http::response('Bad image', 400);
         }
 

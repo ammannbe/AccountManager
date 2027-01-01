@@ -21,8 +21,8 @@ use RuntimeException;
 use Throwable;
 
 /**
- * The avatar of a person: one re-encoded square JPEG on the private disk (users.avatar_path with a
- * random name), set by the person (portal), by staff (panel) or taken over from Emby. Every stored
+ * The avatar of a person: one re-encoded square picture on the private disk (users.avatar_path with a
+ * random name; JPEG, or PNG when the upload was transparent), set by the person (portal), by staff (panel) or taken over from Emby. Every stored
  * picture is distributed right away (uploading it releases it; avatar_consent_at records when) to the
  * identity provider (Pocket ID profile picture → `picture` claim for the OIDC apps) and to the
  * person's Emby users through queued SyncAvatar jobs logged in avatar_syncs; removing the avatar
@@ -47,9 +47,9 @@ class Avatars
      */
     public function store(User $person, string $bytes, AvatarSource $source): void
     {
-        $jpeg = AvatarImage::normalize($bytes);
+        $image = AvatarImage::normalize($bytes);
 
-        $this->put($person, $jpeg, $source);
+        $this->put($person, $image, $source);
 
         $this->audit->record(AuditAction::AvatarSet, $person, ['source' => $source->value]);
 
@@ -63,9 +63,9 @@ class Avatars
      */
     public function storeImported(User $person, string $bytes, ServiceAccount $from): void
     {
-        $jpeg = AvatarImage::normalize($bytes);
+        $image = AvatarImage::normalize($bytes);
 
-        $this->put($person, $jpeg, AvatarSource::Emby);
+        $this->put($person, $image, AvatarSource::Emby);
 
         $this->audit->record(AuditAction::AvatarImported, $person, ['service_id' => $from->service_id, 'service_account_id' => $from->id]);
 
@@ -304,7 +304,7 @@ class Avatars
     }
 
     /**
-     * The stored JPEG, null without an avatar (or when the file is gone).
+     * The stored picture (JPEG or PNG), null without an avatar (or when the file is gone).
      */
     public function contents(User $person): ?string
     {
@@ -353,12 +353,12 @@ class Avatars
         return Storage::disk((string) config('avatars.disk', 'local'));
     }
 
-    private function put(User $person, string $jpeg, AvatarSource $source): void
+    private function put(User $person, string $image, AvatarSource $source): void
     {
         $old = $person->avatar_path;
-        $path = trim((string) config('avatars.directory', 'avatars'), '/').'/'.Str::lower((string) Str::ulid()).'.jpg';
+        $path = trim((string) config('avatars.directory', 'avatars'), '/').'/'.Str::lower((string) Str::ulid()).'.'.AvatarImage::extension($image);
 
-        if (! $this->disk()->put($path, $jpeg)) {
+        if (! $this->disk()->put($path, $image)) {
             throw new RuntimeException('The avatar could not be stored.');
         }
 
@@ -438,8 +438,8 @@ class Avatars
             return ConnectorResult::done('Removed the profile picture at the login provider.');
         }
 
-        $jpeg = $this->contents($person) ?? throw new RuntimeException('The avatar file is missing.');
-        $provider->setProfilePicture($person->oidc_sub, $jpeg);
+        $image = $this->contents($person) ?? throw new RuntimeException('The avatar file is missing.');
+        $provider->setProfilePicture($person->oidc_sub, $image);
 
         return ConnectorResult::done('Set the profile picture at the login provider.');
     }
@@ -462,8 +462,8 @@ class Avatars
         }
 
         $person = $account->user;
-        $jpeg = $this->contents($person) ?? throw new RuntimeException('The avatar file is missing.');
-        $client->setPrimaryImage($id, $jpeg);
+        $image = $this->contents($person) ?? throw new RuntimeException('The avatar file is missing.');
+        $client->setPrimaryImage($id, $image);
 
         return ConnectorResult::done("Set the picture of Emby user {$id}.");
     }

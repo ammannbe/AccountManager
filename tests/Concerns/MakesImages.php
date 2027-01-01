@@ -46,6 +46,61 @@ trait MakesImages
     }
 
     /**
+     * A truecolor PNG (or WebP) whose outer ring is fully transparent and whose centre is an opaque
+     * red disc; with $dot only one semi-transparent pixel in an otherwise opaque picture.
+     */
+    protected function transparentImageBytes(string $format = 'png', int $width = 300, int $height = 300, bool $dot = false): string
+    {
+        $image = imagecreatetruecolor(max(1, $width), max(1, $height));
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+
+        if ($dot) {
+            imagefill($image, 0, 0, (int) imagecolorallocate($image, 30, 120, 200));
+            imagesetpixel($image, intdiv($width, 2), intdiv($height, 2), (int) imagecolorallocatealpha($image, 30, 120, 200, 100));
+        } else {
+            imagefill($image, 0, 0, (int) imagecolorallocatealpha($image, 0, 0, 0, 127));
+            imagefilledellipse($image, intdiv($width, 2), intdiv($height, 2), intdiv($width, 2), intdiv($height, 2), (int) imagecolorallocatealpha($image, 220, 40, 40, 0));
+        }
+
+        ob_start();
+        $format === 'webp' ? imagewebp($image, null, 90) : imagepng($image);
+        imagedestroy($image);
+
+        return (string) ob_get_clean();
+    }
+
+    /**
+     * A palette PNG with a transparent colour index (tRNS chunk) instead of an alpha channel.
+     */
+    protected function palettePngWithTransparency(int $side = 200): string
+    {
+        $image = imagecreate(max(1, $side), max(1, $side));
+        $clear = (int) imagecolorallocate($image, 255, 0, 255);
+        imagecolortransparent($image, $clear);
+        imagefilledrectangle($image, intdiv($side, 4), intdiv($side, 4), intdiv($side * 3, 4), intdiv($side * 3, 4), (int) imagecolorallocate($image, 20, 160, 60));
+
+        ob_start();
+        imagepng($image);
+        imagedestroy($image);
+
+        return (string) ob_get_clean();
+    }
+
+    /**
+     * The GD alpha (0 opaque … 127 transparent) of one pixel of an encoded picture.
+     */
+    protected function alphaAt(string $bytes, int $x, int $y): int
+    {
+        $image = imagecreatefromstring($bytes);
+        assert($image instanceof \GdImage);
+        $alpha = (imagecolorat($image, $x, $y) >> 24) & 0x7F;
+        imagedestroy($image);
+
+        return $alpha;
+    }
+
+    /**
      * A JPEG with an EXIF block (ImageDescription = $marker, Orientation) right after SOI and a
      * payload after the end of the image.
      */

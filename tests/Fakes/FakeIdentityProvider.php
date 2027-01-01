@@ -119,7 +119,7 @@ class FakeIdentityProvider implements IdentityProvider
         $this->loginCodes[] = $userId;
     }
 
-    /** @var array<string, string> Profile pictures (JPEG bytes) by user id. */
+    /** @var array<string, string> Profile pictures (stored JPEG or PNG bytes) by user id. */
     public array $pictures = [];
 
     /** @var list<string> "set <id>" / "remove <id>" in order. */
@@ -127,7 +127,7 @@ class FakeIdentityProvider implements IdentityProvider
 
     public bool $failPictures = false;
 
-    public function setProfilePicture(string $userId, string $jpeg): void
+    public function setProfilePicture(string $userId, string $image): void
     {
         $this->pictureCalls[] = "set {$userId}";
 
@@ -135,7 +135,7 @@ class FakeIdentityProvider implements IdentityProvider
             throw new IdentityProviderException('Picture failed.');
         }
 
-        $this->pictures[$userId] = $jpeg;
+        $this->pictures[$userId] = $image;
     }
 
     public function removeProfilePicture(string $userId): void

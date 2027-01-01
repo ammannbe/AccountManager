@@ -2,6 +2,7 @@
 
 namespace App\Connectors\Emby;
 
+use App\Avatars\AvatarImage;
 use App\Connectors\ConnectorException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
@@ -203,14 +204,14 @@ class EmbyClient
 
     /**
      * POST /Users/{id}/Images/Primary: Emby expects the image Base64 encoded in the body with the image
-     * type as Content-Type (open MediaBrowser source ImageService.PostImage: Convert.FromBase64String;
+     * type (image/jpeg, or image/png for a transparent avatar) as Content-Type (open MediaBrowser source ImageService.PostImage: Convert.FromBase64String;
      * dev.emby.media: "must be base64 encoded"). The picture is never part of an error message.
      */
-    public function setPrimaryImage(string $id, string $jpeg): void
+    public function setPrimaryImage(string $id, string $image): void
     {
         $path = 'Users/'.$this->userId($id).'/Images/Primary';
 
-        $this->check($this->attempt('post', $path, fn (PendingRequest $request) => $request->withBody(base64_encode($jpeg), 'image/jpeg')->post($path), sensitive: true), 'post', $path, sensitive: true);
+        $this->check($this->attempt('post', $path, fn (PendingRequest $request) => $request->withBody(base64_encode($image), AvatarImage::mimeType($image))->post($path), sensitive: true), 'post', $path, sensitive: true);
     }
 
     /**

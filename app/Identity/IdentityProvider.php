@@ -52,10 +52,10 @@ interface IdentityProvider
     public function sendLoginCode(string $userId): void;
 
     /**
-     * Sets the profile picture of a user (the re-encoded square JPEG of App\Avatars). OIDC clients get it
+     * Sets the profile picture of a user (the re-encoded square JPEG, or PNG when transparent, of App\Avatars). OIDC clients get it
      * through the provider's `picture` claim.
      */
-    public function setProfilePicture(string $userId, string $jpeg): void;
+    public function setProfilePicture(string $userId, string $image): void;
 
     /**
      * Removes the profile picture of a user (the provider shows its default again); an unknown user is fine.

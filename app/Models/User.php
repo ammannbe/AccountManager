@@ -35,7 +35,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $first_name Optional for existing persons, required in the form for new ones
  * @property string|null $last_name All tokens of the last name ("van der Berg")
  * @property string|null $username "vorname.nachname", lower case, unique; not fillable, only admins override it (UsernameGenerator)
- * @property string|null $avatar_path Re-encoded square JPEG on the private disk (random name; not fillable, only App\Avatars\Avatars)
+ * @property string|null $avatar_path Re-encoded square JPEG (or PNG when transparent) on the private disk (random name; not fillable, only App\Avatars\Avatars)
  * @property Carbon|null $avatar_updated_at
  * @property Carbon|null $avatar_consent_at When the picture was released for distribution (set on every store; null only on old rows, still distributed)
  * @property AvatarSource|null $avatar_source

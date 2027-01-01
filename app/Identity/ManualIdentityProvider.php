@@ -44,7 +44,7 @@ class ManualIdentityProvider implements IdentityProvider
         // Nothing to do.
     }
 
-    public function setProfilePicture(string $userId, string $jpeg): void
+    public function setProfilePicture(string $userId, string $image): void
     {
         // Nothing to do: the admin manages the provider (the sync skips it because manages() is false).
     }
