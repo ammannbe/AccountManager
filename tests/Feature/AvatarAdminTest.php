@@ -210,4 +210,15 @@ class AvatarAdminTest extends TestCase
             ->assertActionVisible('redistributeAvatar');
         $this->get($url)->assertOk();
     }
+
+    public function test_no_background_shows_behind_a_transparent_avatar(): void
+    {
+        app(Avatars::class)->store($this->person, $this->pngBytes(), AvatarSource::Person);
+        $this->actingAs($this->admin);
+
+        Livewire::test(ListUsers::class)->assertDontSee('background-color:#e7e5e4', false);
+        $this->page($this->person)->assertDontSee('background-color:#e7e5e4', false);
+
+        $this->actingAs($this->person)->get(route('profile'))->assertOk()->assertDontSee('bg-stone-200', false);
+    }
 }
