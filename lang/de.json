@@ -363,6 +363,7 @@
     "Create the account in :service, send the user the login details and enter the username on the user page.": "Erstelle das Konto in :service, schicke dem User die Anmeldedaten und trage den Benutzernamen auf der User-Seite ein.",
     "Create the user in the identity provider and add them to the group :group.": "Lege den User beim Anmeldedienst an und füge ihn der Gruppe :group hinzu.",
     "Created": "Erstellt",
+    "Created at": "Erstellt am",
     "Created by": "Erstellt von",
     "Creates a new household with the proposed members that have an account here.": "Erstellt einen neuen Haushalt mit den vorgeschlagenen Mitgliedern, die hier ein Konto haben.",
     "Creates and sends the invoices of all due periods, marks overdue invoices and sends the reminders (also runs daily).": "Erstellt und versendet die Rechnungen aller fälligen Perioden, markiert überfällige Rechnungen und versendet die Erinnerungen (läuft auch täglich).",

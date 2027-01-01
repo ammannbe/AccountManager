@@ -10,7 +10,12 @@ use App\Identity\ManualIdentityProvider;
 use App\Identity\PocketIdProvider;
 use App\Models\User;
 use App\Quitto\QuittoClient;
+use Filament\Forms\Components\Field;
+use Filament\Infolists\Components\Entry;
 use Filament\Support\Facades\FilamentTimezone;
+use Filament\Tables\Columns\Column;
+use Filament\Tables\Filters\BaseFilter;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Foundation\Events\LocaleUpdated;
 use Illuminate\Notifications\Events\NotificationSending;
 use Illuminate\Support\Facades\Event;
@@ -48,6 +53,28 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Permissions::register();
+
+        // Filament names a field in its validation messages by the label with a lowercased first letter
+        // ("the food field is required"). German labels are nouns and stay capitalised ("Das Feld Name muss
+        // ausgefüllt werden"), so German uses the label as it is; a validationAttribute() on a field still wins.
+        // Labels Filament derives from a name ("Created at") or that are plain strings pass through the
+        // translator as well; a text without an entry in lang/de.json stays as it is.
+        Field::configureUsing(function (Field $field): void {
+            $field->translateLabel();
+            $field->validationAttribute(function (Field $component): ?string {
+                if (! str_starts_with(app()->getLocale(), 'de')) {
+                    return null;
+                }
+
+                $label = $component->getLabel();
+
+                return $label instanceof Htmlable ? null : (string) $label;
+            });
+        });
+
+        foreach ([Entry::class, Column::class, BaseFilter::class] as $component) {
+            $component::configureUsing(fn ($instance) => $instance->translateLabel());
+        }
 
         FilamentTimezone::set(config('app.display_timezone'));
 
