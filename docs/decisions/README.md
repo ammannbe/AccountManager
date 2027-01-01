@@ -51,4 +51,5 @@ See `0000-template.md`.
 | 0022 | [Invite by a single-use link; create the person only after confirmation and never merge](0022-invite-by-single-use-link-without-merging.md) | accepted | 2026-12-26 |
 | 0023 | [Manage Emby directly through its API instead of through Wizarr](0023-manage-emby-directly-instead-of-through-wizarr.md) | accepted | 2026-12-26 |
 | 0024 | [Vaultwarden: access by group, account by address, never delete a vault automatically](0024-never-delete-vaultwarden-vaults-automatically.md) | accepted | 2026-12-26 |
-| 0025 | [Distribute re-encoded avatars from the AccountManager, without a consent step](0025-distribute-avatars-from-the-account-manager.md) | accepted | 2026-12-27 |
+| 0025 | [Distribute re-encoded avatars from the AccountManager, without a consent step](0025-distribute-avatars-from-the-account-manager.md) | accepted (narrowed by 0026) | 2026-12-27 |
+| 0026 | [Keep the transparency of PNG/WebP avatars](0026-keep-the-transparency-of-png-webp-avatars.md) | accepted | 2027-01-01 |

@@ -15,14 +15,21 @@ die OIDC-Apps über den `picture`-Claim) und an die Emby-User der Person (KONZEP
   dem Server und steht im Änderungsprotokoll.
 - **Prüfung und Neucodierung** (`App\Avatars\AvatarImage`): der Typ kommt aus dem Inhalt (finfo),
   nicht aus Dateiname oder Browser; zu viele Pixel (`AVATAR_MAX_PIXELS`, Standard 25 Mio.) werden vor
-  dem Dekodieren abgelehnt; die EXIF-Drehung wird angewendet; dann Mittelquadrat, 512 × 512 px, JPEG
-  Qualität 85 mit GD. Vom Original bleibt nichts (kein EXIF/GPS, keine Kommentare, keine angehängten
+  dem Dekodieren abgelehnt; die EXIF-Drehung wird angewendet; dann Mittelquadrat, 512 × 512 px mit GD.
+  Hat ein PNG oder WebP nach dem Zuschneiden echte Transparenz (irgendein Pixel nicht ganz deckend;
+  zuerst an einer verkleinerten Kopie geprüft, sonst am ganzen Quadrat), wird es als **PNG mit
+  Alphakanal** gespeichert (Kompression 9), sonst wie bisher als JPEG Qualität 85 (kleinere Dateien;
+  siehe `docs/decisions/0026`). Vom Original bleibt nichts (kein EXIF/GPS, keine Kommentare, keine angehängten
   Daten); die hochgeladene Datei wird nie gespeichert.
-- **Ablage:** privater Disk `local` unter `storage/app/private/avatars/<zufällige-id>.jpg` (kein
+- **Ablage:** privater Disk `local` unter `storage/app/private/avatars/<zufällige-id>.jpg` bzw. `.png` (kein
   Name im Dateinamen, nie unter `public/`, kein `storage:link`). Ausgeliefert nur über
   `GET /avatars/{user}?v=<version>` mit Login, für die Person selbst und Admins/Moderatoren ab Stufe 2
-  (sonst `404`); `Cache-Control: private` (mit aktueller Version `immutable`), ETag, `nosniff`.
+  (sonst `404`); `Content-Type` nach den gespeicherten Bytes (`image/png` oder `image/jpeg`; ältere
+  Avatare sind alle JPEG und bleiben unverändert), `Cache-Control: private` (mit aktueller Version `immutable`), ETag, `nosniff`.
   Löschen der Person löscht die Datei.
+- **Anzeige:** Portal und Admin-Bereich legen einen neutralen Kreis hinter das Bild (hell/dunkel im
+  Portal, im Admin-Bereich dieselbe Farbe wie der Initialen-Platzhalter); die Datei selbst bleibt
+  transparent.
 - **Änderungsprotokoll:** `avatar.set` (Quelle), `avatar.removed`, `avatar.imported`
   (Dienst- und Zugangs-ID), `avatar.synced` (Ziel, Zugangs-ID, Aktion). `avatar.consent_confirmed`
   wird nicht mehr geschrieben, ältere Einträge bleiben lesbar.
@@ -46,7 +53,7 @@ nicht durchgegangene Entfernungen werden wiederholt).
 ### Pocket ID → OIDC-Apps
 
 - `PUT /api/admin/users/{id}/profile-picture` (v3; v2: `/api/users/{id}/profile-picture`) als
-  `multipart/form-data` mit dem Feld `file`; Entfernen `DELETE` auf denselben Pfad (Pocket ID zeigt
+  `multipart/form-data` mit dem Feld `file` (`avatar.jpg`/`image/jpeg` oder `avatar.png`/`image/png`); Entfernen `DELETE` auf denselben Pfad (Pocket ID zeigt
   dann sein generiertes Initialen-Bild). Der API-Schlüssel braucht `users:write` (hat er schon).
   Personen ohne Identität (`oidc_sub`) oder mit `IDENTITY_DRIVER=manual` werden übersprungen.
 - Pocket ID skaliert das Bild selbst auf ein eigenes PNG und liefert es öffentlich unter
