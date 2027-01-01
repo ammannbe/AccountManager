@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Accounts\Access;
 use App\Connectors\ConnectorException;
 use App\Connectors\Connectors;
+use App\Connectors\Emby\EmbyClient;
 use App\Connectors\EmbyConnector;
 use App\Enums\AccountStatus;
 use App\Enums\AuditAction;
@@ -311,6 +312,25 @@ class EmbyConnectorTest extends TestCase
         $this->assertArrayHasKey($juna['Id'], $this->embyUsers);
         $this->assertNotContains('DELETE /Users/'.$juna['Id'], $this->embyCalls());
         $this->assertStringContainsString('not deleted (not created by the connector)', (string) $this->lastRun()->message);
+    }
+
+    public function test_an_entered_name_is_looked_up_by_name_and_never_sent_as_a_user_id(): void
+    {
+        $dominik = $this->addEmbyUser('dominik');
+        $account = ServiceAccount::factory()->for($this->anna)->for($this->emby)->create(['status' => AccountStatus::Active, 'external_id' => 'dominik'])->refresh();
+
+        $this->assertSame($dominik['Id'], $account->external_id);
+        $this->assertSame('linked', $account->connector_data['origin'] ?? null);
+        $this->assertNotContains('GET /Users/dominik', $this->embyCalls());
+    }
+
+    public function test_only_guids_count_as_emby_user_ids(): void
+    {
+        $this->assertTrue(EmbyClient::isUserId('c109c3f1f98d47d0b9c1809136f63940'));
+        $this->assertTrue(EmbyClient::isUserId('C109C3F1-F98D-47D0-B9C1-809136F63940'));
+        $this->assertFalse(EmbyClient::isUserId('dominik'));
+        $this->assertFalse(EmbyClient::isUserId('c109c3f1f98d47d0b9c1809136f6394'));
+        $this->assertFalse(EmbyClient::isUserId('../Users'));
     }
 
     public function test_an_entered_id_resolves_too_and_an_unknown_value_fails_for_good(): void

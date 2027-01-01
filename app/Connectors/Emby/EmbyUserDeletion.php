@@ -37,7 +37,7 @@ class EmbyUserDeletion
             throw ConnectorException::permanent('This service does not use the Emby connector.');
         }
 
-        if (! EmbyClient::validId($embyId)) {
+        if (! EmbyClient::isUserId($embyId)) {
             throw ConnectorException::permanent('Invalid Emby user id.');
         }
 
@@ -172,7 +172,7 @@ class EmbyUserDeletion
     public static function mayOfferForRow(ServiceUser $row): bool
     {
         return $row->service->connector === EmbyConnector::KEY
-            && EmbyClient::validId($row->external_id)
+            && EmbyClient::isUserId($row->external_id)
             && $row->matchedUser === null
             && self::accountFor($row->service, $row->external_id) === null
             && ! self::isTemplate($row->service, $row->external_id, $row->name);

@@ -453,7 +453,7 @@ class EmbyConnector implements ChecksExternalState, ListsServiceUsers, ServiceCo
             return null;
         }
 
-        if (EmbyClient::validId($reference) && ($user = $client->user($reference)) !== null) {
+        if (EmbyClient::isUserId($reference) && ($user = $client->user($reference)) !== null) {
             return $user;
         }
 
@@ -476,7 +476,7 @@ class EmbyConnector implements ChecksExternalState, ListsServiceUsers, ServiceCo
         }
 
         $entered = trim($account->external_id);
-        $user = (EmbyClient::validId($entered) ? $client->user($entered) : null)
+        $user = (EmbyClient::isUserId($entered) ? $client->user($entered) : null)
             ?? $client->findByName($entered)
             ?? (filled($account->external_username) ? $client->findByName((string) $account->external_username) : null);
 

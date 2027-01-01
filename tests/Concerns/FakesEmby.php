@@ -176,6 +176,11 @@ trait FakesEmby
             $id = $matches[1];
             $sub = $matches[2] ?? null;
 
+            // Like the real server: an id that is no GUID is an error, not a 404.
+            if (preg_match('/^[0-9a-f]{32}$/i', $id) !== 1) {
+                return Http::response('Unrecognized Guid format.', 500);
+            }
+
             if (! isset($this->embyUsers[$id])) {
                 return Http::response('User not found', 404);
             }
