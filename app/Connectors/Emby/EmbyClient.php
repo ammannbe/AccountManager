@@ -96,7 +96,7 @@ class EmbyClient
      */
     public function user(string $id): ?array
     {
-        if (! self::validId($id)) {
+        if (! self::isUserId($id)) {
             return null;
         }
 
@@ -146,7 +146,7 @@ class EmbyClient
      */
     public function updatePolicy(string $id, array $policy): void
     {
-        $this->send('post', 'Users/'.$this->id($id).'/Policy', $policy);
+        $this->send('post', 'Users/'.$this->userId($id).'/Policy', $policy);
     }
 
     /**
@@ -156,7 +156,7 @@ class EmbyClient
      */
     public function updateConfiguration(string $id, array $configuration): void
     {
-        $this->send('post', 'Users/'.$this->id($id).'/Configuration', $configuration);
+        $this->send('post', 'Users/'.$this->userId($id).'/Configuration', $configuration);
     }
 
     /**
@@ -166,7 +166,7 @@ class EmbyClient
      */
     public function setPassword(string $id, #[SensitiveParameter] string $password): void
     {
-        $id = $this->id($id);
+        $id = $this->userId($id);
 
         $this->send('post', 'Users/'.$id.'/Password', ['Id' => $id, 'CurrentPw' => '', 'NewPw' => $password, 'ResetPassword' => false], sensitive: true);
     }
@@ -176,7 +176,7 @@ class EmbyClient
      */
     public function deleteUser(string $id): bool
     {
-        return $this->send('delete', 'Users/'.$this->id($id), allowMissing: true) !== null;
+        return $this->send('delete', 'Users/'.$this->userId($id), allowMissing: true) !== null;
     }
 
     /**
@@ -208,7 +208,7 @@ class EmbyClient
      */
     public function setPrimaryImage(string $id, string $jpeg): void
     {
-        $path = 'Users/'.$this->id($id).'/Images/Primary';
+        $path = 'Users/'.$this->userId($id).'/Images/Primary';
 
         $this->check($this->attempt('post', $path, fn (PendingRequest $request) => $request->withBody(base64_encode($jpeg), 'image/jpeg')->post($path), sensitive: true), 'post', $path, sensitive: true);
     }
@@ -218,7 +218,7 @@ class EmbyClient
      */
     public function deletePrimaryImage(string $id): bool
     {
-        $path = 'Users/'.$this->id($id).'/Images/Primary';
+        $path = 'Users/'.$this->userId($id).'/Images/Primary';
 
         return $this->check($this->attempt('delete', $path, fn (PendingRequest $request) => $request->delete($path)), 'delete', $path, allowMissing: true) !== null;
     }
@@ -229,7 +229,7 @@ class EmbyClient
      */
     public function primaryImage(string $id, int $maxBytes): ?string
     {
-        $path = 'Users/'.$this->id($id).'/Images/Primary';
+        $path = 'Users/'.$this->userId($id).'/Images/Primary';
 
         $response = $this->check($this->attempt('get', $path, fn (PendingRequest $request) => $request->accept('image/*')->get($path), sensitive: true), 'get', $path, allowMissing: true, sensitive: true);
 
@@ -253,6 +253,25 @@ class EmbyClient
     public static function validId(string $id): bool
     {
         return preg_match('/^[A-Za-z0-9-]{1,64}$/', $id) === 1;
+    }
+
+    /**
+     * Emby user ids are GUIDs (32 hex characters, or with dashes). A name such as "dominik" passes
+     * validId() but Emby answers GET /Users/dominik with HTTP 500 "Unrecognized Guid format", so
+     * anything entered by hand is only an id when it has this shape (otherwise it is a name).
+     */
+    public static function isUserId(string $id): bool
+    {
+        return preg_match('/^(?:[0-9a-f]{32}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i', $id) === 1;
+    }
+
+    private function userId(string $id): string
+    {
+        if (! self::isUserId($id)) {
+            throw ConnectorException::permanent("Invalid Emby user id \"{$id}\".");
+        }
+
+        return $id;
     }
 
     private function id(string $id): string
